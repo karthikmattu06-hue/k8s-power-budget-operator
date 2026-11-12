@@ -1,0 +1,51 @@
+{
+  "run_id": "optimizer-cap-200",
+  "policy": "optimizer",
+  "mode": "cap",
+  "requested_w": 200,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.3333333333333333,
+    "standard": 0.3333333333333333,
+    "flex": 0.3333333333333333
+  },
+  "baseline_w": 848.5,
+  "target_w": 648.5,
+  "aim_w": 568.6,
+  "margin_w": 79.9,
+  "noise_w": 22.8,
+  "reached_s": 121.2,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 652.8,
+  "cap_above_s": 10,
+  "intervals": [
+    [
+      1794470100,
+      604.5
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 604.8,
+  "achieved_w": 243.7,
+  "premium_p99_s": 0.294,
+  "standard_p99_s": 0.299,
+  "flex_p99_s": 0.294,
+  "flex_shed_frac": 0.945,
+  "failed_protected": 0,
+  "release_ok": true,
+  "final_plan": {
+    "feasible": false,
+    "flexAdmit": 0,
+    "model": "calibration",
+    "predictedWatts": 619.4,
+    "reason": "no plan meets 569 W within the utilisation limit; deepest safe cut: 3 replicas, flex admit 0.00 -> 619 W",
+    "replicas": 3,
+    "utilisation": 0.555
+  },
+  "spike_w": 0,
+  "spike_source": "measured",
+  "t0": 1794469751.925819,
+  "hold_start": 1794469874.1257367,
+  "hold_until": 1794470474.1257367
+}

@@ -87,7 +87,7 @@ def compare(runs: list[Path], out: Path) -> Path:
     for run in runs:
         c, r = load(run)
         rel = [w - float(r["baseline_w"]) for w in c["watts_20s"]]  # type: ignore[arg-type]
-        a.plot(c["s"], rel, lw=1.4, label=f"{r['policy']}/{r['mode']}")
+        a.plot(c["s"], rel, lw=1.4, label=str(r["run_id"]))
     a.axhline(0, color="0.5", lw=0.8)
     a.set_xlabel("seconds since the PowerBudget was applied")
     a.set_ylabel("W relative to baseline (20-s avg)")

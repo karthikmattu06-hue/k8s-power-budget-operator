@@ -1,0 +1,47 @@
+{
+  "run_id": "uniform-cap-100",
+  "policy": "uniform",
+  "mode": "cap",
+  "requested_w": 100,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.3333333333333333,
+    "standard": 0.3333333333333333,
+    "flex": 0.3333333333333333
+  },
+  "baseline_w": 867.3,
+  "target_w": 767.3,
+  "aim_w": 666.4,
+  "margin_w": 100.9,
+  "noise_w": 28.8,
+  "reached_s": 40.6,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 648.6,
+  "cap_above_s": 0,
+  "intervals": [
+    [
+      1794466500,
+      538.2
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 538.3,
+  "achieved_w": 329.0,
+  "premium_p99_s": 0.345,
+  "standard_p99_s": 0.344,
+  "flex_p99_s": 0.345,
+  "flex_shed_frac": 0.0,
+  "failed_protected": 0,
+  "release_ok": true,
+  "final_plan": {
+    "clockRatio": 0.8,
+    "flexAdmit": 1,
+    "replicas": 5
+  },
+  "spike_w": 50,
+  "spike_source": "default",
+  "t0": 1794466337.5607731,
+  "hold_start": 1794466379.1671712,
+  "hold_until": 1794466979.1671712
+}

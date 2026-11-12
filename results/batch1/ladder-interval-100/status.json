@@ -1,0 +1,75 @@
+{
+  "aboveTargetSeconds": 5.1,
+  "actions": [
+    {
+      "at": 1794465403.1222627,
+      "measuredWatts": 852.8,
+      "move": "flex admit 1->0",
+      "policy": "ladder"
+    },
+    {
+      "at": 1794465443.55818,
+      "measuredWatts": 815.7,
+      "move": "pbo/mock-llm 5->4",
+      "nodes": "pbo-worker",
+      "policy": "ladder"
+    },
+    {
+      "at": 1794465564.8490355,
+      "move": "spike measured",
+      "spikeWatts": 0
+    },
+    {
+      "at": 1794465741.5063896,
+      "measuredWatts": 724.5,
+      "move": "pbo/mock-llm 4->3",
+      "nodes": "pbo-worker5",
+      "policy": "ladder"
+    },
+    {
+      "at": 1794465862.5802226,
+      "move": "spike measured",
+      "spikeWatts": 35.9
+    }
+  ],
+  "baselineWatts": 852.8,
+  "biasWatts": -13.9,
+  "clockRatio": 1,
+  "effectiveMarginWatts": 30,
+  "flexAdmit": 1,
+  "holdUntil": 1794466164.8490355,
+  "instantWatts": 638.7,
+  "lastMove": "replica",
+  "lastMoveAt": 1794465741.5063896,
+  "lastTickAt": 1794466175.6062915,
+  "measuredWatts": 619.6,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 21.6,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 760.4,
+  "phase": "Done",
+  "plan": {
+    "feasible": true,
+    "flexAdmit": 0,
+    "model": "calibration",
+    "predictedWatts": 627.2,
+    "reason": "ladder step: replica",
+    "replicas": 3,
+    "utilisation": 0.56
+  },
+  "planTargetWatts": 722.8,
+  "postMovePeakWatts": 760.4,
+  "preMoveWatts": 724.5,
+  "rampMet": true,
+  "reachedAt": 1794465564.8490355,
+  "releaseStartedAt": 1794466165.4788895,
+  "replicas": 3,
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "measured",
+  "spikeWatts": 35.9,
+  "startedAt": 1794465403.1222627,
+  "targetWatts": 752.8
+}

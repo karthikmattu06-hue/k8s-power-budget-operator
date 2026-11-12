@@ -225,3 +225,23 @@ def test_uniform_steps_every_clock_down_then_restores() -> None:
     st, acts = run(UNIFORM, st, obs(80 + 300, 760))
     assert Restore({"pbo/mock-llm": 5}) in acts and SetClock("pbo/mock-llm", 1.0) in acts
     assert st.clock_ratio == 1.0
+
+
+# -- tolerance band ---------------------------------------------------------------------
+
+
+def test_no_new_move_inside_the_tolerance_band() -> None:
+    """Regression (first batch): 6 W over the aim but under the target removed another replica."""
+    st = State(phase=HOLDING, started_at=0, target_w=790, plan_target_w=760, baseline_w=890, hold_until=900,
+               flex_admit=0.3, replicas=4, original={"pbo/mock-llm": 5},
+               plan={"replicas": 4, "flexAdmit": 0.3})  # fmt: skip
+    st, acts = run(SPEC, st, obs(300, 766, n=4))  # band: act only above 760 + (790 - 760) / 2 = 775
+    assert acts == [] and "tolerance band" in st.message
+    st, acts = run(SPEC, st, obs(305, 780, n=4))
+    assert acts  # past the midpoint: re-plan and act
+
+
+def test_uniform_does_not_touch_the_model_bias() -> None:
+    uni = Spec(reduction_watts=100, margin_w=25, policy="uniform", allow_root=True)
+    st, _ = run(uni, State(), obs(0, 890))
+    assert st.bias_w == 0.0

@@ -1,0 +1,12 @@
+run_id,policy,mode,requested_w,baseline_w,target_w,margin_w,reached_s,ramp_met,cap_peak_w,cap_above_s,intervals_ok,hold_mean_w,achieved_w,flex_shed_frac,premium_p99_s,standard_p99_s,flex_p99_s,failed_protected,release_ok
+optimizer-cap-100,optimizer,cap,100,872.4,772.4,69,121.1,True,678.1,0,True,617.3,255.1,0.74,0.402,0.393,0.292,0,True
+optimizer-interval-100,optimizer,interval,100,848.0,748.0,30,121.0,True,745.0,0,True,626.8,221.2,0.674,1.264,1.368,1.014,0,True
+ladder-cap-100,ladder,cap,100,834.5,734.5,74.1,161.2,True,713.5,0,True,609.7,224.8,0.942,0.292,0.293,0.293,0,True
+ladder-interval-100,ladder,interval,100,852.8,752.8,30,161.7,True,762.0,5,True,638.1,214.7,0.956,0.292,0.293,0.279,0,True
+uniform-cap-100,uniform,cap,100,867.3,767.3,100.9,40.6,True,648.6,0,True,538.3,329.0,0.0,0.345,0.344,0.345,0,True
+uniform-interval-100,uniform,interval,100,829.0,729.0,30,40.7,True,727.8,0,True,673.3,155.7,0.0,0.297,0.297,0.297,0,True
+optimizer-cap-50,optimizer,cap,50,854.6,804.6,87.8,121.4,True,754.1,0,True,632.0,222.6,0.841,0.299,0.293,0.297,0,True
+optimizer-cap-150,optimizer,cap,150,822.9,672.9,112.6,121.0,True,673.2,5,True,610.5,212.4,0.944,0.524,0.297,0.29,0,True
+optimizer-cap-200,optimizer,cap,200,848.5,648.5,79.9,121.2,True,652.8,10,True,604.8,243.7,0.945,0.294,0.299,0.294,0,True
+optimizer-cap-100-prem70,optimizer,cap,100,846.7,746.7,76.6,121.2,True,787.5,125,True,727.9,118.8,0.947,0.293,0.292,0.287,0,True
+optimizer-cap-100-flex70,optimizer,cap,100,820.3,720.3,90.2,121.3,True,658.7,0,True,608.0,212.3,0.407,0.293,0.403,0.296,0,True

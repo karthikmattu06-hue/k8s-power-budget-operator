@@ -1,0 +1,51 @@
+{
+  "run_id": "optimizer-cap-100-flex70",
+  "policy": "optimizer",
+  "mode": "cap",
+  "requested_w": 100,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.15,
+    "standard": 0.15,
+    "flex": 0.7
+  },
+  "baseline_w": 820.3,
+  "target_w": 720.3,
+  "aim_w": 630.2,
+  "margin_w": 90.2,
+  "noise_w": 25.8,
+  "reached_s": 121.3,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 658.7,
+  "cap_above_s": 0,
+  "intervals": [
+    [
+      1794471900,
+      601.3
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 608.0,
+  "achieved_w": 212.3,
+  "premium_p99_s": 0.293,
+  "standard_p99_s": 0.403,
+  "flex_p99_s": 0.296,
+  "flex_shed_frac": 0.407,
+  "failed_protected": 0,
+  "release_ok": true,
+  "final_plan": {
+    "feasible": true,
+    "flexAdmit": 0.5,
+    "model": "calibration",
+    "predictedWatts": 615.6,
+    "reason": "cheapest plan meeting 630 W: 3 replicas, flex admit 0.50 -> 616 W predicted, util 0.53",
+    "replicas": 3,
+    "utilisation": 0.532
+  },
+  "spike_w": 0,
+  "spike_source": "measured",
+  "t0": 1794471536.292005,
+  "hold_start": 1794471658.5835743,
+  "hold_until": 1794472258.5835743
+}

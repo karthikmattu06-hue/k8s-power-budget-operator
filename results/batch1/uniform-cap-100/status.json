@@ -1,0 +1,51 @@
+{
+  "aboveTargetSeconds": 0,
+  "actions": [
+    {
+      "at": 1794466338.5690892,
+      "measuredWatts": 867.3,
+      "move": "clock 1->0.9 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1794466379.1671712,
+      "measuredWatts": 674.9,
+      "move": "clock 0.9->0.8 on every replica",
+      "policy": "uniform"
+    }
+  ],
+  "baselineWatts": 867.3,
+  "biasWatts": -302.2,
+  "clockRatio": 1,
+  "effectiveMarginWatts": 100.9,
+  "flexAdmit": 1,
+  "holdUntil": 1794466979.1671712,
+  "instantWatts": 836.8,
+  "lastMove": "clock",
+  "lastMoveAt": 1794466379.1671712,
+  "lastTickAt": 1794466987.3656814,
+  "measuredWatts": 558.9,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 28.8,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 648.6,
+  "phase": "Done",
+  "plan": {
+    "clockRatio": 0.8,
+    "flexAdmit": 1,
+    "replicas": 5
+  },
+  "planTargetWatts": 666.4,
+  "rampMet": true,
+  "reachedAt": 1794466379.1671712,
+  "releaseStartedAt": 1794466982.3043606,
+  "replicas": 5,
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "default",
+  "spikeWatts": 50,
+  "startedAt": 1794466338.5690892,
+  "targetWatts": 767.3
+}

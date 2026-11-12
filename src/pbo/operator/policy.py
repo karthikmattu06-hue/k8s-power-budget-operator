@@ -411,7 +411,8 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
 
     # Feedback: correct the model's level against what was actually measured.
     knobs = Knobs(st.replicas if st.replicas is not None else (pool.replicas if pool else 0), st.flex_admit)
-    if is_settled and obs.load is not None and st.phase in (RAMPING, HOLDING):
+    # (The uniform baseline does not use the model, so it does not update its bias.)
+    if is_settled and obs.load is not None and st.phase in (RAMPING, HOLDING) and spec.policy != "uniform":
         raw = replace(model, bias_w=0.0).cluster_w(knobs.replicas, obs.load.admitted(knobs.flex_admit), obs.nodes)
         st = replace(st, bias_w=0.5 * st.bias_w + 0.5 * (watts - raw))
 
@@ -459,8 +460,18 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
     # -- act (Ramping or Holding) -------------------------------------------------
     if not is_settled:
         return replace(st, message=f"{watts:.0f} W; waiting for the last move ({st.last_move}) to settle"), []
-    if watts <= aim_w:
-        return replace(st, shortfall_w=0.0, message=f"{watts:.0f} W <= aim {aim_w:.0f} W"), []
+    # Tolerance band. The planner aims at ``aim``; once its plan is in place, a new move is made only
+    # if the reading climbs past the midpoint between aim and target. Without the band, a reading
+    # 6 W over the aim (and 24 W under the target) removed a whole replica, ~100 W, in the first
+    # batch. While a plan is still being carried out, the aim itself is the threshold.
+    trigger_w = aim_w + (target_w - aim_w) / 2 if plan_done else aim_w
+    if watts <= trigger_w:
+        why = (
+            f"{watts:.0f} W <= aim {aim_w:.0f} W"
+            if watts <= aim_w
+            else (f"{watts:.0f} W: inside the tolerance band (aim {aim_w:.0f}, act above {trigger_w:.0f} W)")
+        )
+        return replace(st, shortfall_w=0.0, message=why), []
     if obs.load is None or pool is None:
         return replace(st, message="no load reading from the admission proxy yet; not acting blind"), []
 

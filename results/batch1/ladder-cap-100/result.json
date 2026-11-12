@@ -1,0 +1,51 @@
+{
+  "run_id": "ladder-cap-100",
+  "policy": "ladder",
+  "mode": "cap",
+  "requested_w": 100,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.3333333333333333,
+    "standard": 0.3333333333333333,
+    "flex": 0.3333333333333333
+  },
+  "baseline_w": 834.5,
+  "target_w": 734.5,
+  "aim_w": 660.4,
+  "margin_w": 74.1,
+  "noise_w": 21.2,
+  "reached_s": 161.2,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 713.5,
+  "cap_above_s": 0,
+  "intervals": [
+    [
+      1794464700,
+      605.2
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 609.7,
+  "achieved_w": 224.8,
+  "premium_p99_s": 0.292,
+  "standard_p99_s": 0.293,
+  "flex_p99_s": 0.293,
+  "flex_shed_frac": 0.942,
+  "failed_protected": 0,
+  "release_ok": true,
+  "final_plan": {
+    "feasible": true,
+    "flexAdmit": 0,
+    "model": "calibration",
+    "predictedWatts": 603.1,
+    "reason": "ladder step: replica",
+    "replicas": 3,
+    "utilisation": 0.516
+  },
+  "spike_w": 8.4,
+  "spike_source": "measured",
+  "t0": 1794464467.625705,
+  "hold_start": 1794464629.8100417,
+  "hold_until": 1794465229.8100417
+}
