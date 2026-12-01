@@ -90,7 +90,10 @@ class LoadGen:
 
     async def _one(self, session: ClientSession, tier: str, prompt_tokens: int, max_tokens: int) -> None:
         start = time.monotonic()
-        payload = {"model": "mock-llm", "prompt": "w " * prompt_tokens, "max_tokens": max_tokens, "stream": True}
+        # ignore_eos: a real model would otherwise stop early; we want exactly max_tokens (vLLM extension,
+        # ignored by the mock).
+        payload = {"model": "mock-llm", "prompt": "w " * prompt_tokens, "max_tokens": max_tokens, "stream": True,
+                   "ignore_eos": True}  # fmt: skip
         outcome = "ok"
         try:
             async with session.post(self.url, json=payload, headers={TIER_HEADER: tier}) as resp:

@@ -1,0 +1,65 @@
+# vLLM on the T4. It answers on the same API the mock server imitates, under the model name
+# the load generator already sends ("mock-llm"), so nothing else changes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: pbo
+  labels: { app: vllm }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }       # one GPU: stop the old pod before starting a new one
+  selector:
+    matchLabels: { app: vllm }
+  template:
+    metadata:
+      labels: { app: vllm, pbo.dev/role: mono }
+    spec:
+      nodeSelector: { pbo.dev/gpu: real }
+      # Kubernetes injects an env var <SERVICE>_PORT=tcp://ip:port for every Service in the
+      # namespace. Our Service is called "vllm", so that is VLLM_PORT -- which vLLM reads as its own
+      # port setting and rejects. Turning service links off stops the injection.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest
+          args:
+            - --model=Qwen/Qwen2.5-1.5B-Instruct   # public, ~3 GB in half precision
+            - --served-model-name=mock-llm
+            - --dtype=half
+            - --max-model-len=4096
+            - --max-num-seqs=16                    # batch slots, same as the mock
+            - --gpu-memory-utilization=0.90
+            - --port=8000
+          ports:
+            - { name: http, containerPort: 8000 }
+          resources:
+            requests: { cpu: "2", memory: 8Gi }
+            limits: { nvidia.com/gpu: 1 }          # this request is what schedules it onto the T4
+          # First start pulls a ~10 GB image and downloads the model: allow up to 20 minutes.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: shm, mountPath: /dev/shm }
+            - { name: cache, mountPath: /root/.cache/huggingface }
+      volumes:
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: 2Gi }
+        - name: cache
+          hostPath: { path: /var/lib/pbo-hf-cache, type: DirectoryOrCreate }  # survives pod restarts (park/unpark)
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: pbo
+spec:
+  selector: { app: vllm }
+  ports:
+    - { name: http, port: 8000, targetPort: http }

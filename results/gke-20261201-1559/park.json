@@ -1,0 +1,10 @@
+{
+  "rate_rps": 1.0,
+  "serving_w": 65.6,
+  "parked_w": 17.6,
+  "idle_loaded_w": 30.9,
+  "saved_vs_serving_w": 48.0,
+  "saved_vs_idle_loaded_w": 13.3,
+  "drop_s": 8.804420995712277,
+  "restart_to_ready_s": 122.9
+}

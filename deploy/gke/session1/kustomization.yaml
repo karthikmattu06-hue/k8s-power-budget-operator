@@ -1,0 +1,10 @@
+# GKE, session 1: the real T4 with vLLM, its agent, and a load generator. `make gke-deploy`
+# replaces image pbo:dev with the Artifact Registry path.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - gpu-agent.yaml
+  - vllm.yaml
+  - loadgen.yaml
+  - podmonitors.yaml

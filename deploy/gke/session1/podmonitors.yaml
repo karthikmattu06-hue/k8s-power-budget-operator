@@ -1,0 +1,21 @@
+# Scrape the agent, vLLM and the load generator every 5 s (kube-prometheus-stack PodMonitor).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: pbo
+  namespace: pbo
+spec:
+  selector:
+    matchExpressions:
+      - { key: app, operator: In, values: [gpu-agent, vllm, loadgen] }
+  podMetricsEndpoints:
+    - port: http          # vLLM
+      interval: 5s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+    - port: metrics       # gpu-agent and loadgen
+      interval: 5s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node

@@ -1,0 +1,40 @@
+{
+  "agent": {
+    "node": "gke-pbo-pbo-t4-3d849d2a-f9j5",
+    "fields": [
+      "index",
+      "uuid",
+      "name",
+      "power.draw",
+      "utilization.gpu",
+      "clocks.sm",
+      "clocks.max.sm",
+      "temperature.gpu",
+      "memory.used",
+      "power.limit",
+      "power.min_limit",
+      "power.max_limit"
+    ],
+    "values": {
+      "index": 0.0,
+      "uuid": "GPU-dfc71c3a-42fa-19aa-b1e6-5c933c508b30",
+      "name": "Tesla T4",
+      "power.draw": 32.78,
+      "utilization.gpu": 0.0,
+      "clocks.sm": 585.0,
+      "clocks.max.sm": 1590.0,
+      "temperature.gpu": 77.0,
+      "memory.used": 13077.0,
+      "power.limit": 70.0,
+      "power.min_limit": 60.0,
+      "power.max_limit": 70.0
+    },
+    "age_s": 0.2,
+    "energy_j": 162692.5,
+    "lock_mhz": null,
+    "lease_s": 0.0,
+    "last_cmd": ""
+  },
+  "vllm_image": "vllm/vllm-openai:latest",
+  "node": "{\"addon.gke.io/node-local-dns-ds-ready\":\"true\",\"beta.kubernetes.io/arch\":\"amd64\",\"beta.kubernetes.io/instance-type\":\"n1-standard-4\",\"beta.kubernetes.io/os\":\"linux\",\"cloud.google.com/gke-accelerator\":\"nvidia-tesla-t4\",\"cloud.google.com/gke-boot-disk\":\"pd-balanced\",\"cloud.google.com/gke-container-runtime\":\"containerd\",\"cloud.google.com/gke-cpu-scaling-level\":\"4\",\"cloud.google.com/gke-gpu-driver-version\":\"latest\",\"cloud.google.com/gke-logging-variant\":\"DEFAULT\",\"cloud.google.com/gke-max-pods-per-node\":\"110\",\"cloud.google.com/gke-memory-gb-scaling-level\":\"15\",\"cloud.google.com/gke-nodepool\":\"pbo-t4\",\"cloud.google.com/gke-os-distribution\":\"cos\",\"cloud.google.com/gke-provisioning\":\"spot\",\"cloud.google.com/gke-spot\":\"true\",\"cloud.google.com/gke-stack-type\":\"IPV4\",\"cloud.google.com/machine-family\":\"n1\",\"cloud.google.com/private-node\":\"false\",\"disk-type.gke.io/pd-balanced\":\"true\",\"disk-type.gke.io/pd-extreme\":\"true\",\"disk-type.gke.io/pd-ssd\":\"true\",\"disk-type.gke.io/pd-standard\":\"true\",\"failure-domain.beta.kubernetes.io/region\":\"us-central1\",\"failure-domain.beta.kubernetes.io/zone\":\"us-central1-a\",\"kubernetes.io/arch\":\"amd64\",\"kubernetes.io/hostname\":\"gke-pbo-pbo-t4-3d849d2a-f9j5\",\"kubernetes.io/os\":\"linux\",\"node.kubernetes.io/instance-type\":\"n1-standard-4\",\"pbo.dev/gpu\":\"real\",\"topology.gke.io/zone\":\"us-central1-a\",\"topology.kubernetes.io/region\":\"us-central1\",\"topology.kubernetes.io/zone\":\"us-central1-a\"}"
+}

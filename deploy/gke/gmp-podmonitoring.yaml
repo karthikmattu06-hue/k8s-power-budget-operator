@@ -1,0 +1,13 @@
+# The same agent metrics into Google's Managed Prometheus, to compare how fresh its data is
+# (scripts/gmp_freshness.py). PodMonitoring is GKE's own scrape resource.
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: gpu-agent
+  namespace: pbo
+spec:
+  selector:
+    matchLabels: { app: gpu-agent }
+  endpoints:
+    - port: metrics
+      interval: 5s

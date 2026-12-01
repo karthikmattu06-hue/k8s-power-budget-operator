@@ -44,6 +44,9 @@ grid event ──► PowerBudget (CRD) ──► operator ──► per-node bud
 | `scripts/eventlib.py`, `experiments.py`, `event_report.py` | Run and score one event; run the experiment batch; plot events |
 | `curves/` | `lever-curves-v0.3.json` (contract, schema 0.3 rev 2, unchanged copy) and `published-overlay.json` (ours) |
 | `studies/stage0/` | Stage 0 allocation study: uniform vs greedy vs LP vs MIP on a 12-node model |
+| `src/pbo/gpuagent/` | Agent for a real GPU node: nvidia-smi telemetry under DCGM names, clock lock with lease |
+| `deploy/gke/` | Terraform for the GKE cluster with a T4, and the manifests for it (see `docs/gke.md`) |
+| `scripts/gke_measure.py` | T4 measurements: power vs load, park/unpark, clock locks |
 | `docs/adr/` | Architecture decision records |
 | `docs/setup.md` | Mac and GCP setup, step by step |
 

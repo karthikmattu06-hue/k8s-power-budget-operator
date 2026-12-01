@@ -19,3 +19,5 @@ studies/stage0/*.png
 studies/stage0/*.pdf
 # local test output
 *.log
+# GKE image tag written by `make gke-image`
+.gke-tag

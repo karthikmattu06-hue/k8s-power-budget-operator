@@ -4,11 +4,22 @@ VENV := .venv
 BIN := $(VENV)/bin
 
 .PHONY: help install fmt lint type test check stage0 clean \
-        kind-up image prom deploy phase1 smoke calibrate smoke2 experiments report prom-ui kind-down
+        kind-up image prom deploy phase1 smoke calibrate smoke2 experiments report prom-ui kind-down \
+        gke-up gke-creds gke-image gke-deploy gke-session1 gke-clock gke-gmp gke-down
 
 # Phase 1: local kind cluster
 CLUSTER ?= pbo
 IMAGE ?= pbo:dev
+# Phase 4: GKE with a real T4 (see docs/gke.md)
+GKE_PROJECT ?= cmpe-789-hw4
+GKE_REGION ?= us-central1
+GKE_ZONE ?= us-central1-a
+GKE_CPU_NODES ?= 2
+GKE_SPOT ?= true
+GKE_REPO := $(GKE_REGION)-docker.pkg.dev/$(GKE_PROJECT)/pbo/pbo
+TF := terraform -chdir=deploy/gke/terraform
+TF_VARS := -var project=$(GKE_PROJECT) -var region=$(GKE_REGION) -var zone=$(GKE_ZONE) \
+           -var cpu_nodes=$(GKE_CPU_NODES) -var spot=$(GKE_SPOT)
 # kube-prometheus-stack chart version, pinned for reproducibility
 KPS_VERSION ?= 92.11.0
 
@@ -85,6 +96,41 @@ prom-ui: ## Prometheus UI at http://localhost:9090 (Ctrl-C to stop)
 
 kind-down: ## delete the kind cluster
 	kind delete cluster --name $(CLUSTER)
+
+gke-up: ## create the GKE cluster (CPU pool + one T4 node) with Terraform, ~10 min; COSTS MONEY until gke-down
+	$(TF) init -input=false
+	$(TF) apply -auto-approve $(TF_VARS)
+	$(MAKE) gke-creds
+
+gke-creds: ## point kubectl at the GKE cluster (switch back with: kubectl config use-context kind-pbo)
+	gcloud container clusters get-credentials pbo --zone $(GKE_ZONE) --project $(GKE_PROJECT)
+
+gke-image: ## build the image for the cloud's CPU type (amd64) and push it to Artifact Registry
+	gcloud auth configure-docker $(GKE_REGION)-docker.pkg.dev --quiet
+	date +%Y%m%d-%H%M%S > .gke-tag
+	docker buildx build --platform linux/amd64 -f docker/Dockerfile -t $(GKE_REPO):$$(cat .gke-tag) --push .
+
+gke-deploy: ## install Prometheus and deploy vLLM, the GPU agent and the load generator
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+	helm upgrade --install kps prometheus-community/kube-prometheus-stack --version $(KPS_VERSION) \
+	  -n monitoring --create-namespace -f deploy/prometheus/values-kind.yaml --wait --timeout 10m
+	kubectl kustomize deploy/gke/session1 | sed "s#image: pbo:dev#image: $(GKE_REPO):$$(cat .gke-tag)#" | kubectl apply -f -
+	-kubectl apply -f deploy/gke/gmp-podmonitoring.yaml
+	kubectl -n pbo rollout status ds/gpu-agent --timeout=300s
+	kubectl -n pbo rollout status deploy/loadgen --timeout=300s
+	@echo "vLLM's first start takes 10-20 min (image pull + model download). Watch: kubectl -n pbo get pods -w"
+
+gke-session1: ## T4 measurements: idle, power vs load, park/unpark (~20 min)
+	python3 scripts/gke_measure.py session1
+
+gke-clock: ## T4 measurement: lock the GPU clock at several levels under load (~10 min)
+	python3 scripts/gke_measure.py clock
+
+gke-gmp: ## compare data freshness: our Prometheus vs Google's Managed Prometheus (2 min)
+	python3 scripts/gmp_freshness.py --project $(GKE_PROJECT)
+
+gke-down: ## DESTROY the GKE cluster (run after every session)
+	$(TF) destroy -auto-approve $(TF_VARS)
 
 clean:
 	rm -rf $(VENV) .pytest_cache .mypy_cache .ruff_cache **/__pycache__
