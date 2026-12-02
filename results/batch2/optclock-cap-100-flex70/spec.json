@@ -1,0 +1,19 @@
+{
+  "spec": {
+    "marginWatts": 30,
+    "rampSeconds": 300,
+    "holdSeconds": 600,
+    "reduction": {
+      "watts": 100
+    },
+    "mode": "cap",
+    "policy": "optimizer",
+    "allowRoot": true
+  },
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.15,
+    "standard": 0.15,
+    "flex": 0.7
+  }
+}

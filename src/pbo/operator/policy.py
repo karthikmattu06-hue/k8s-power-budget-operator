@@ -35,6 +35,14 @@ Two ways an obligation can be scored (``mode``)
   Admission changes have no spike and are always allowed. The spike estimate is learned from
   the operator's own past removals.
 
+GPU types and the clock lever
+-----------------------------
+When ``main.py`` hands in a :class:`Fleet` (nodes grouped by the GPU model they report), the state
+also tracks replicas and clock *per type*, and the planner decides which type to park or slow.
+A clock lock is a root lever: it is tried only with ``allowRoot: true``, and only at levels whose
+measured token slow-down is within ``maxSlowdown``. With a single ``PowerModel`` (identical
+GPUs, as in the unit tests of the earlier phases) everything behaves as before.
+
 Feedback
 --------
 After every settled tick the gap between measured and predicted watts updates ``bias_w`` (half
@@ -47,9 +55,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from pbo.hardware import Hardware
 from pbo.operator.levers import LeverBook
-from pbo.operator.model import PowerModel
-from pbo.operator.planner import Constraints, Knobs, Load, Plan, ladder, optimise
+from pbo.operator.model import Fleet, GpuType, PowerModel
+from pbo.operator.planner import Constraints, Knobs, Load, Plan, ladder, optimise, short_name
 
 PENDING, RAMPING, HOLDING, RELEASING, DONE = "Pending", "Ramping", "Holding", "Releasing", "Done"
 ACTIVE = (RAMPING, HOLDING, RELEASING)
@@ -76,6 +85,7 @@ class Spec:
     min_replicas: int = 1
     policy: str = "optimizer"  # or "ladder", or "uniform"
     allow_root: bool = False  # may the operator use root levers (GPU clock)? It must own the hardware
+    max_slowdown: float = 1.2  # clock locks: largest acceptable slow-down of token generation
     flex_action: str = "reject"  # or "defer"
     util_limit: float = 0.6
     capacity_rps: float = 3.3
@@ -96,6 +106,7 @@ class Spec:
             min_replicas=int(spec.get("minReplicas", 1)),
             policy=str(spec.get("policy", "optimizer")),
             allow_root=bool(spec.get("allowRoot", False)),
+            max_slowdown=float(spec.get("maxSlowdown", 1.2)),
             flex_action=str(spec.get("flexAction", "reject")),
             util_limit=float(spec.get("utilizationLimit", 0.6)),
             capacity_rps=float(spec.get("replicaCapacityRps", 3.3)),
@@ -119,6 +130,8 @@ class Spec:
             raise ValueError(f"defer holds flex for up to ramp + hold; that must be <= {DEFER_MAX_S:.0f} s")
         if s.min_replicas < 0 or s.ramp_s <= 0 or s.hold_s < 0 or s.margin_w < 0 or s.noise_sigmas < 0:
             raise ValueError("minReplicas, holdSeconds, marginWatts must be >= 0 and rampSeconds > 0")
+        if s.max_slowdown < 1:
+            raise ValueError("maxSlowdown must be >= 1 (1 = no slow-down accepted)")
         if not 0 < s.util_limit <= 1 or s.capacity_rps <= 0:
             raise ValueError("utilizationLimit must be in (0, 1] and replicaCapacityRps > 0")
         return s
@@ -159,6 +172,7 @@ class Observation:
     load: Load | None  # offered load at the admission proxy; None until it has data
     pools: tuple[Pool, ...] = ()
     noise_w: float | None = None  # std dev of single cluster readings over the last 2 min
+    node_types: Mapping[str, str] = field(default_factory=dict)  # GPU node -> model name it reports
 
 
 # -- state carried in .status ----------------------------------------------------
@@ -178,8 +192,10 @@ class State:
     hold_until: float | None = None
     release_started_at: float | None = None
     flex_admit: float = 1.0
-    clock_ratio: float = 1.0  # uniform policy: every replica's GPU clock / max
+    clock_ratio: float = 1.0  # lowest GPU clock / max in force (uniform policy: every replica's)
+    clock_by_type: Mapping[str, float] = field(default_factory=dict)  # optimiser: clock per GPU type
     replicas: int | None = None
+    replicas_by_type: Mapping[str, int] = field(default_factory=dict)  # replicas per GPU type
     original: Mapping[str, int] = field(default_factory=dict)
     last_move: str | None = None
     last_move_at: float | None = None
@@ -214,7 +230,9 @@ class State:
             "releaseStartedAt": self.release_started_at,
             "flexAdmit": self.flex_admit,
             "clockRatio": self.clock_ratio,
+            "clockByType": dict(self.clock_by_type),
             "replicas": self.replicas,
+            "replicasByType": dict(self.replicas_by_type),
             "originalReplicas": dict(self.original),
             "lastMove": self.last_move,
             "lastMoveAt": self.last_move_at,
@@ -252,7 +270,9 @@ class State:
             release_started_at=s.get("releaseStartedAt"),
             flex_admit=float(s["flexAdmit"]) if s.get("flexAdmit") is not None else 1.0,
             clock_ratio=float(s["clockRatio"]) if s.get("clockRatio") is not None else 1.0,
+            clock_by_type={k: float(v) for k, v in (s.get("clockByType") or {}).items()},
             replicas=s.get("replicas"),
+            replicas_by_type={k: int(v) for k, v in (s.get("replicasByType") or {}).items()},
             original=dict(s.get("originalReplicas") or {}),
             last_move=s.get("lastMove"),
             last_move_at=s.get("lastMoveAt"),
@@ -304,10 +324,15 @@ class Restore:
 
 @dataclass(frozen=True)
 class SetClock:
-    """Set every replica of ``pool`` to the same GPU clock ratio (uniform policy; root lever)."""
+    """Lock the GPU clock of ``pool``'s replicas at ``clock_ratio`` x maximum (root lever).
+
+    ``nodes`` empty: every replica (uniform policy, and the reset at release). Otherwise only the
+    replicas on those nodes (the optimiser, one GPU type at a time).
+    """
 
     pool: str
     clock_ratio: float
+    nodes: tuple[str, ...] = ()
 
 
 Action = SetAdmission | ScaleDown | Restore | SetClock
@@ -340,6 +365,30 @@ def clock_level(st: State) -> float | None:
     return st.clock_ratio if st.phase in (RAMPING, HOLDING) and st.clock_ratio < 1.0 else None
 
 
+def nodes_of(node_types: Mapping[str, str], gpu_type: str) -> tuple[str, ...]:
+    return tuple(sorted(n for n, t in node_types.items() if t == gpu_type))
+
+
+def clock_actions(st: State, node_types: Mapping[str, str]) -> list[SetClock]:
+    """Clock locks to re-apply every tick while an event runs, so a restarted pod or an expired
+    lease on a GPU agent does not quietly undo them."""
+    if st.phase not in (RAMPING, HOLDING):
+        return []
+    if st.clock_by_type:
+        return [
+            SetClock(pool, ratio, nodes_of(node_types, gpu_type))
+            for pool in st.original
+            for gpu_type, ratio in st.clock_by_type.items()
+            if ratio < 1.0 and nodes_of(node_types, gpu_type)
+        ]
+    return [SetClock(pool, st.clock_ratio) for pool in st.original] if st.clock_ratio < 1.0 else []
+
+
+def _type_of(node_types: Mapping[str, str], fleet: Fleet, node: str) -> str:
+    """GPU type of ``node``; a fleet with one type owns every node."""
+    return node_types.get(node, fleet.types[0].name)
+
+
 def restore_on_delete(st: State) -> list[Action]:
     if st.phase in ACTIVE and st.original:
         acts: list[Action] = [Restore(dict(st.original)), SetAdmission(1.0, "reject")]
@@ -352,9 +401,14 @@ def restore_on_delete(st: State) -> list[Action]:
 # -- the tick ----------------------------------------------------------------------
 
 
-def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observation) -> tuple[State, list[Action]]:
+def step(
+    spec: Spec, book: LeverBook, model: PowerModel | Fleet, st: State, obs: Observation
+) -> tuple[State, list[Action]]:
     if st.phase == DONE:
         return st, []
+    # ``typed``: main.py grouped the nodes by GPU model. Otherwise one anonymous type (older tests).
+    typed = isinstance(model, Fleet)
+    fleet = model if isinstance(model, Fleet) else Fleet.single(model, obs.nodes)
     if obs.cluster_w is None:
         return replace(st, message="waiting for a cluster power reading"), []
     pool = max(obs.pools, key=lambda p: (p.replicas, p.key)) if obs.pools else None
@@ -364,6 +418,13 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
     if st.phase == PENDING:
         if pool is None:
             return replace(st, message="no consenting Deployment in scope; nothing to do"), []
+        by_type: dict[str, int] = {}
+        if typed:
+            for r in pool.pods:
+                t = _type_of(obs.node_types, fleet, r.node)
+                by_type[t] = by_type.get(t, 0) + 1
+            if sum(by_type.values()) != pool.replicas:
+                return replace(st, message="waiting for every replica to be placed on a GPU node"), []
         target = spec.target(obs.cluster_w)
         # A cap is judged on single readings, which scatter more than the 20 s average the planner
         # sees; the margin must cover that scatter. Measured once, at the start, and then frozen
@@ -382,6 +443,7 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
             margin_eff_w=margin,
             original={p.key: p.replicas for p in obs.pools},
             replicas=pool.replicas,
+            replicas_by_type=by_type,
             message=f"baseline {obs.cluster_w:.0f} W; target {target:.0f} W ({spec.mode}), aiming at "
             f"{target - margin:.0f} W (margin {margin:.0f} W)",
         )
@@ -410,10 +472,17 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
             )
 
     # Feedback: correct the model's level against what was actually measured.
-    knobs = Knobs(st.replicas if st.replicas is not None else (pool.replicas if pool else 0), st.flex_admit)
+    total = st.replicas if st.replicas is not None else (pool.replicas if pool else 0)
+    if typed:
+        clk = {t.name: st.clock_by_type.get(t.name, 1.0) for t in fleet.types}
+        knobs = Knobs(total, st.flex_admit, tuple(st.replicas_by_type.items()), tuple(clk.items()))
+    else:
+        knobs = Knobs(total, st.flex_admit)
     # (The uniform baseline does not use the model, so it does not update its bias.)
     if is_settled and obs.load is not None and st.phase in (RAMPING, HOLDING) and spec.policy != "uniform":
-        raw = replace(model, bias_w=0.0).cluster_w(knobs.replicas, obs.load.admitted(knobs.flex_admit), obs.nodes)
+        raw = fleet.with_bias(0.0).cluster_w(
+            knobs.counts(fleet), knobs.clocks(fleet), obs.load.admitted(knobs.flex_admit)
+        )
         st = replace(st, bias_w=0.5 * st.bias_w + 0.5 * (watts - raw))
 
     # -- phase transitions --------------------------------------------------------
@@ -422,7 +491,11 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
     # at the cap -- what the second cap run did with 4 replicas when the plan said 3.
     plan_done = (
         not st.plan
-        or (st.plan.get("replicas") == knobs.replicas and st.plan.get("flexAdmit") == knobs.flex_admit)
+        or (
+            st.plan.get("replicas") == knobs.replicas
+            and st.plan.get("flexAdmit") == knobs.flex_admit
+            and (st.plan.get("byType") or dict(st.replicas_by_type)) == dict(st.replicas_by_type)
+        )
         or watts <= aim_w
     )
     if st.phase == RAMPING:
@@ -445,7 +518,7 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
             release: list[Action] = [Restore(dict(st.original))]
             if st.clock_ratio < 1.0:
                 release += [SetClock(k, 1.0) for k in st.original]
-                st = replace(st, clock_ratio=1.0)
+                st = replace(st, clock_ratio=1.0, clock_by_type={})
             return st, release
 
     if st.phase == RELEASING:
@@ -485,9 +558,13 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
             allow_replica &= obs.instant_w + st.spike_w <= target_w
         else:  # ramping: allowed if its transient will be over before the hold can start
             allow_replica &= obs.now + book.speed_s["replica"] + spec.sensing_lag_s <= deadline
-    c = Constraints(aim_w, spec.min_replicas, spec.util_limit, spec.capacity_rps, obs.nodes, allow_replica)
+    # Clock locks: only the optimiser, only with the hardware owner's permission, and only at
+    # levels whose measured slow-down is acceptable.
+    clock_ok = spec.policy == "optimizer" and spec.allow_root and "clock" in book.root_levers
+    c = Constraints(aim_w, spec.min_replicas, spec.util_limit, spec.capacity_rps, fleet.nodes, allow_replica,
+                    spec.max_slowdown if clock_ok else None)  # fmt: skip
     planner = optimise if spec.policy == "optimizer" else ladder
-    plan: Plan = planner(knobs, obs.load, model.with_bias(st.bias_w), c)
+    plan: Plan = planner(knobs, obs.load, fleet.with_bias(st.bias_w), c)
     if "admission" not in book.allowed and plan.next_move == "admission":
         plan = replace(plan, next_move="none", reason="admission lever not authorised by the contract")
     summary = {
@@ -496,9 +573,28 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
         "predictedWatts": round(plan.predicted_w, 1),
         "utilisation": round(plan.utilisation, 3),
         "feasible": plan.feasible,
-        "model": model.source,
+        "model": fleet.source,
         "reason": plan.reason,
     }
+    end_n, end_clk = plan.end.counts(fleet), plan.end.clocks(fleet)
+    # Which pods go. The optimiser decided per GPU type; within a type, the emptiest batches first.
+    # The ladder baseline knows nothing about types: emptiest batch anywhere, whatever GPU it is on.
+    victims: list[Replica] = []
+    if plan.end.replicas < knobs.replicas:
+        cur_n = knobs.counts(fleet)
+        if spec.policy == "ladder":
+            victims = choose_victims(pool, knobs.replicas - plan.end.replicas)
+            end_n = dict(cur_n)
+            for v in victims:
+                gone = _type_of(obs.node_types, fleet, v.node)
+                end_n[gone] = end_n.get(gone, 0) - 1
+        else:
+            for gpu_type, n in end_n.items():
+                of_type = [r for r in pool.pods if not typed or _type_of(obs.node_types, fleet, r.node) == gpu_type]
+                victims += choose_victims(replace(pool, pods=tuple(of_type)), cur_n[gpu_type] - n)
+    if typed:
+        summary["byType"] = dict(end_n)
+        summary["clock"] = {k: v for k, v in end_clk.items() if v < 1.0}
     st = replace(st, plan=summary, shortfall_w=0.0 if plan.feasible else max(plan.predicted_w - aim_w, 0.0))
     # Feedforward: apply the whole plan in one tick (admission and every replica it calls for),
     # then let feedback trim it after one settle. Moving one knob per settle period was too slow
@@ -510,12 +606,20 @@ def step(spec: Spec, book: LeverBook, model: PowerModel, st: State, obs: Observa
         actions.append(SetAdmission(plan.end.flex_admit, spec.flex_action))
         moves.append(f"flex admit {knobs.flex_admit:g}->{plan.end.flex_admit:g}")
         st = replace(st, flex_admit=plan.end.flex_admit, last_move="admission", last_move_at=obs.now)
+    cur_clk = knobs.clocks(fleet)
+    lowered = {k: r for k, r in end_clk.items() if r < cur_clk[k] - 1e-9}
+    if lowered and clock_ok:
+        for gpu_type, ratio in lowered.items():
+            actions.append(SetClock(pool.key, ratio, nodes_of(obs.node_types, gpu_type)))
+            moves.append(f"clock {short_name(gpu_type)} {cur_clk[gpu_type]:g}->{ratio:g}")
+        st = replace(st, clock_by_type={**cur_clk, **lowered}, clock_ratio=min(end_clk.values()),
+                     last_move="clock", last_move_at=obs.now)  # fmt: skip
     if plan.end.replicas < knobs.replicas:
-        victims = choose_victims(pool, knobs.replicas - plan.end.replicas)
         actions.append(ScaleDown(pool.key, plan.end.replicas, tuple(v.pod for v in victims),
                                  tuple(v.node for v in victims)))  # fmt: skip
         moves.append(f"{pool.key} {knobs.replicas}->{plan.end.replicas}")
-        st = replace(st, replicas=plan.end.replicas, last_move="replica", last_move_at=obs.now,
+        st = replace(st, replicas=plan.end.replicas, replicas_by_type=dict(end_n) if typed else {},
+                     last_move="replica", last_move_at=obs.now,
                      pre_move_w=watts, post_move_peak_w=None, spike_pending=True)  # fmt: skip
         record["nodes"] = ",".join(v.node for v in victims)
     if actions:
@@ -554,3 +658,44 @@ def make_model(points: Sequence[Sequence[float]] | None, book: LeverBook, capaci
     if points:
         return PowerModel.from_points(points, book.parked_w, book.busy_w, source="calibration")
     return PowerModel.contract_prior(book.parked_w, book.busy_w, capacity_rps)
+
+
+def make_fleet(
+    calibration: Mapping[str, Any] | None,
+    node_types: Mapping[str, str],
+    book: LeverBook,
+    hw: Hardware,
+    capacity_rps: float,
+) -> Fleet:
+    """One :class:`GpuType` per GPU model the nodes report.
+
+    Where each number comes from, per type:
+    * the power curve -- this cluster's calibration (``types`` in the ConfigMap written by
+      ``scripts/calibrate.py``); else the cluster-wide calibration curve; else the contract prior;
+    * parked watts and nominal watts -- our own hardware measurements if the type has an entry
+      (the T4), else the lever-curve contract (written for an A100);
+    * the clock table -- the type's own measurement, else the borrowed fallback (labelled).
+    """
+    cal = calibration or {}
+    by_type = cal.get("types") or {}
+    names = sorted(set(node_types.values())) or ["all"]
+    types = []
+    for name in names:
+        facts = hw.get(name)
+        parked = facts.parked_w if facts else book.parked_w
+        busy = facts.busy_w if facts else book.busy_w
+        points = (by_type.get(name) or {}).get("points") or cal.get("points")
+        model = (
+            PowerModel.from_points(points, parked, busy, source="calibration")
+            if points
+            else PowerModel.contract_prior(parked, busy, capacity_rps)
+        )
+        nodes = sum(1 for t in node_types.values() if t == name)
+        types.append(GpuType(name, nodes, model, hw.clock_for(name)))
+    if by_type:
+        source = f"calibration per GPU type {cal.get('measuredAt', '')}".strip()
+    elif cal.get("points"):
+        source = "calibration (one curve for every GPU type)"
+    else:
+        source = "contract prior"
+    return Fleet(tuple(types), 0.0, source)

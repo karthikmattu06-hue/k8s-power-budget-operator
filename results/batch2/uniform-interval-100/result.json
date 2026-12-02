@@ -1,0 +1,60 @@
+{
+  "run_id": "uniform-interval-100",
+  "policy": "uniform",
+  "mode": "interval",
+  "requested_w": 100,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.3333333333333333,
+    "standard": 0.3333333333333333,
+    "flex": 0.3333333333333333
+  },
+  "baseline_w": 658.7,
+  "target_w": 558.7,
+  "aim_w": 528.7,
+  "margin_w": 30,
+  "noise_w": 22.3,
+  "reached_s": 202.2,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 557.7,
+  "cap_above_s": 0,
+  "intervals": [
+    [
+      1796186400,
+      521.0
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 521.2,
+  "achieved_w": 137.5,
+  "premium_p99_s": 0.349,
+  "standard_p99_s": 0.349,
+  "flex_p99_s": 0.348,
+  "premium_e2e_p50_s": 4.68,
+  "premium_e2e_p99_s": 8.11,
+  "standard_e2e_p99_s": 8.22,
+  "hold_replicas": 5,
+  "hold_replicas_by_type": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 3,
+    "Tesla T4 (emulated)": 2
+  },
+  "hold_clock_by_type": {},
+  "hold_clock_min": 0.4,
+  "hold_flex_admit": 1,
+  "shortfall_w": 0,
+  "allow_root": true,
+  "flex_shed_frac": 0.0,
+  "failed_protected": 0.0,
+  "release_ok": true,
+  "final_plan": {
+    "clockRatio": 0.4,
+    "flexAdmit": 1,
+    "replicas": 5
+  },
+  "spike_w": 50,
+  "spike_source": "default",
+  "t0": 1796186026.0810728,
+  "hold_start": 1796186229.287874,
+  "hold_until": 1796186829.287874
+}

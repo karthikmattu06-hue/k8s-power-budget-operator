@@ -1,0 +1,79 @@
+{
+  "aboveTargetSeconds": 5.1,
+  "actions": [
+    {
+      "at": 1796182449.8552713,
+      "measuredWatts": 631.7,
+      "move": "flex admit 1->0.6; clock A100 1->0.38; pbo/mock-llm 5->4",
+      "nodes": "pbo-worker3",
+      "policy": "optimizer"
+    },
+    {
+      "at": 1796182571.1927147,
+      "move": "spike measured",
+      "spikeWatts": 0
+    },
+    {
+      "at": 1796182682.1938453,
+      "measuredWatts": 462.2,
+      "move": "clock T4 1->0.38",
+      "policy": "optimizer"
+    }
+  ],
+  "baselineWatts": 631.7,
+  "biasWatts": 5,
+  "clockByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 0.38,
+    "Tesla T4 (emulated)": 0.38
+  },
+  "clockRatio": 1,
+  "effectiveMarginWatts": 41.4,
+  "flexAdmit": 1,
+  "holdUntil": 1796183171.1927147,
+  "instantWatts": 556.5,
+  "lastMove": "clock",
+  "lastMoveAt": 1796182682.1938453,
+  "lastTickAt": 1796183183.4145892,
+  "measuredWatts": 478.6,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 11.8,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 484,
+  "phase": "Done",
+  "plan": {
+    "byType": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 2,
+      "Tesla T4 (emulated)": 2
+    },
+    "clock": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 0.38,
+      "Tesla T4 (emulated)": 0.38
+    },
+    "feasible": true,
+    "flexAdmit": 0.6,
+    "model": "calibration per GPU type 2026-12-02T01:38:28Z",
+    "predictedWatts": 436.9,
+    "reason": "cheapest plan meeting 440 W: 4 replicas (A100 2, T4 2), flex admit 0.60, clock A100 0.38, T4 0.38 -> 437 W predicted, util 0.61",
+    "replicas": 4,
+    "utilisation": 0.613
+  },
+  "planTargetWatts": 440.4,
+  "postMovePeakWatts": 601.7,
+  "preMoveWatts": 631.7,
+  "rampMet": true,
+  "reachedAt": 1796182571.1927147,
+  "releaseStartedAt": 1796183173.2663057,
+  "replicas": 4,
+  "replicasByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 2,
+    "Tesla T4 (emulated)": 2
+  },
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "measured",
+  "spikeWatts": 0,
+  "startedAt": 1796182449.8552713,
+  "targetWatts": 481.7
+}

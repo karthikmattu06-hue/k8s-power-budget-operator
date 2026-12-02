@@ -80,12 +80,16 @@ spec:
                   type: number
                   minimum: 0
                 policy:
-                  description: "optimizer (default); ladder (fixed order: all flex first, then replicas); uniform (every GPU's clock down equally; needs allowRoot). The last two are baselines."
+                  description: "optimizer (default; with allowRoot it may also lock GPU clocks, per GPU type); ladder (fixed order: all flex first, then replicas); uniform (every GPU's clock down equally; needs allowRoot). The last two are baselines."
                   type: string
                   enum: [optimizer, ladder, uniform]
                 allowRoot:
                   description: May the operator use root levers (GPU clock)? Only when it owns the hardware. Default false.
                   type: boolean
+                maxSlowdown:
+                  description: "Clock locks (optimizer with allowRoot): largest acceptable slow-down of token generation, e.g. 1.2 = 20 % slower. Default 1.2."
+                  type: number
+                  minimum: 1
                 flexAction:
                   description: What happens to shed flex requests. reject (default) or defer (held, max 600 s).
                   type: string

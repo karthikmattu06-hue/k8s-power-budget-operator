@@ -1,0 +1,37 @@
+{
+  "schema": "pbo-hardware/0.1",
+  "note": "Facts about GPU types, measured by this project. Separate from the lever-curve contract (a different producer). Used by the emulator (to behave like the measured card) and by the operator (parked watts and the effect of a clock lock).",
+  "types": {
+    "Tesla T4": {
+      "source": "measured on GKE, 1 Dec 2026: n1-standard-4 + 1x Tesla T4, vLLM, Qwen2.5-1.5B-Instruct fp16, 128-1024 prompt tokens, 64-256 output tokens. Raw data: results/gke-20261201-1559 (load ladder, park), results/gke-20261201-1659 (clock).",
+      "nominal_w": 70.0,
+      "max_sm_clock_mhz": 1590.0,
+      "parked_w": 17.6,
+      "idle_loaded_w": 32.7,
+      "busy_w": 67.6,
+      "batch_independent_frac": 1.0,
+      "load_curve": {
+        "what": "share of (busy - idle_loaded) drawn, against GPU utilisation (share of time a request was running)",
+        "points": [[0.0, 0.0], [0.43, 0.51], [0.83, 0.87], [1.0, 1.0]]
+      },
+      "clock_curve": {
+        "what": "effect of locking the SM clock at ratio x max, at 1 request/s: multiplier on (watts - idle_loaded), on time per output token, and on time to first token. 60 s per level, one load; +-8 W noise per row. Power column made non-increasing (the 1200 and 1000 MHz rows averaged).",
+        "columns": ["clock_ratio", "power_mult", "tpot_mult", "ttft_mult"],
+        "points": [
+          [0.25, 0.44, 2.14, 2.10],
+          [0.38, 0.69, 1.18, 1.27],
+          [0.50, 0.77, 1.00, 1.02],
+          [0.63, 0.96, 1.00, 1.00],
+          [0.755, 0.96, 1.00, 1.00],
+          [0.88, 1.00, 1.00, 1.00],
+          [1.00, 1.00, 1.00, 1.00]
+        ]
+      },
+      "unpark_s": 123.0
+    }
+  },
+  "clock_curve_fallback": {
+    "type": "Tesla T4",
+    "why": "The only clock response measured so far. Other GPU types borrow it as fractions; this is an assumption until they are measured."
+  }
+}

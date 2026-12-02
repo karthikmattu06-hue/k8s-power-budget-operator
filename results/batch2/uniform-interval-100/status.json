@@ -1,0 +1,80 @@
+{
+  "aboveTargetSeconds": 5.1,
+  "actions": [
+    {
+      "at": 1796186027.0939407,
+      "measuredWatts": 658.7,
+      "move": "clock 1->0.9 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1796186067.546674,
+      "measuredWatts": 652.8,
+      "move": "clock 0.9->0.8 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1796186107.8397253,
+      "measuredWatts": 640,
+      "move": "clock 0.8->0.7 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1796186148.2308018,
+      "measuredWatts": 625.7,
+      "move": "clock 0.7->0.6 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1796186188.666444,
+      "measuredWatts": 621.4,
+      "move": "clock 0.6->0.5 on every replica",
+      "policy": "uniform"
+    },
+    {
+      "at": 1796186229.287874,
+      "measuredWatts": 547.7,
+      "move": "clock 0.5->0.4 on every replica",
+      "policy": "uniform"
+    }
+  ],
+  "baselineWatts": 658.7,
+  "biasWatts": 0,
+  "clockByType": {},
+  "clockRatio": 1,
+  "effectiveMarginWatts": 30,
+  "flexAdmit": 1,
+  "holdUntil": 1796186829.287874,
+  "instantWatts": 654.9,
+  "lastMove": "clock",
+  "lastMoveAt": 1796186229.287874,
+  "lastTickAt": 1796186835.9651043,
+  "measuredWatts": 534.1,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 22.3,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 561.6,
+  "phase": "Done",
+  "plan": {
+    "clockRatio": 0.4,
+    "flexAdmit": 1,
+    "replicas": 5
+  },
+  "planTargetWatts": 528.7,
+  "rampMet": true,
+  "reachedAt": 1796186229.287874,
+  "releaseStartedAt": 1796186830.901685,
+  "replicas": 5,
+  "replicasByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 3,
+    "Tesla T4 (emulated)": 2
+  },
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "default",
+  "spikeWatts": 50,
+  "startedAt": 1796186027.0939407,
+  "targetWatts": 558.7
+}

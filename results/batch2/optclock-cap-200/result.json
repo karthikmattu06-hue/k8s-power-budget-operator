@@ -1,0 +1,73 @@
+{
+  "run_id": "optclock-cap-200",
+  "policy": "optimizer",
+  "mode": "cap",
+  "requested_w": 200,
+  "rps": 8.0,
+  "mix": {
+    "premium": 0.3333333333333333,
+    "standard": 0.3333333333333333,
+    "flex": 0.3333333333333333
+  },
+  "baseline_w": 646.4,
+  "target_w": 446.4,
+  "aim_w": 381.1,
+  "margin_w": 65.4,
+  "noise_w": 18.7,
+  "reached_s": 121.3,
+  "ramp_met": true,
+  "done": true,
+  "cap_peak_w": 391.0,
+  "cap_above_s": 0,
+  "intervals": [
+    [
+      1796179800,
+      364.5
+    ]
+  ],
+  "intervals_ok": true,
+  "hold_mean_w": 365.2,
+  "achieved_w": 281.2,
+  "premium_p99_s": 0.333,
+  "standard_p99_s": 0.299,
+  "flex_p99_s": 0.299,
+  "premium_e2e_p50_s": 4.28,
+  "premium_e2e_p99_s": 7.86,
+  "standard_e2e_p99_s": 7.85,
+  "hold_replicas": 3,
+  "hold_replicas_by_type": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 1,
+    "Tesla T4 (emulated)": 2
+  },
+  "hold_clock_by_type": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 0.5
+  },
+  "hold_clock_min": 0.5,
+  "hold_flex_admit": 0.2,
+  "shortfall_w": 0,
+  "allow_root": true,
+  "flex_shed_frac": 0.755,
+  "failed_protected": 0.0,
+  "release_ok": true,
+  "final_plan": {
+    "byType": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 1,
+      "Tesla T4 (emulated)": 2
+    },
+    "clock": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 0.5
+    },
+    "feasible": true,
+    "flexAdmit": 0.2,
+    "model": "calibration per GPU type 2026-12-02T01:38:28Z",
+    "predictedWatts": 364.2,
+    "reason": "cheapest plan meeting 381 W: 3 replicas (A100 1, T4 2), flex admit 0.20, clock A100 0.5 -> 364 W predicted, util 0.58",
+    "replicas": 3,
+    "utilisation": 0.58
+  },
+  "spike_w": 0,
+  "spike_source": "measured",
+  "t0": 1796179588.299667,
+  "hold_start": 1796179710.562469,
+  "hold_until": 1796180310.562469
+}

@@ -41,6 +41,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from prometheus_client.exposition import CONTENT_TYPE_LATEST
 
+from pbo.hardware import load_hardware
 from pbo.mockserve.model import ROLES, BusyTracker, Occupancy, ServingParams, prefill_seconds, tpot_seconds
 
 log = logging.getLogger("pbo.mockserve")
@@ -307,10 +308,14 @@ def main() -> None:
     ap.add_argument("--emulator-url", default=os.environ.get("PBO_EMULATOR_URL"))
     ap.add_argument("--model-name", default="mock-llm")
     ap.add_argument("--drain-s", type=float, default=30.0, help="max seconds to finish in-flight requests on shutdown")
+    ap.add_argument("--hardware", default=os.environ.get("PBO_HARDWARE", "curves/gpu-hardware.json"))
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # Latency under a clock lock follows the measured table (the T4's; see pbo.hardware).
+    clock = load_hardware(args.hardware).fallback_clock
+    log.info("clock slow-down table: %s", clock.source)
     app = make_app(
-        ServingParams(max_batch=args.max_batch),
+        ServingParams(max_batch=args.max_batch, clock=clock),
         role=args.role,
         model_name=args.model_name,
         emulator_url=args.emulator_url,

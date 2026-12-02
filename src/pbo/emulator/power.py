@@ -7,10 +7,21 @@ the difference, which is the point: its control loop is tested end to end.
 
 Model, per GPU:
 
-    P = nominal * ( parked + (busy_role - parked) * duty * (w + (1 - w) * fill) * clock_ratio**3 )
+    P = parked                                                             (no serving pod)
+    P = idle + (busy_role - idle) * load(duty) * (w + (1 - w) * fill) * clock_mult(clock_ratio)
 
-* ``parked`` -- idle power, as a fraction of nominal (0.17 in the contract: an A100
-  sitting idle draws ~43 W of 250 W).
+Two GPU types are emulated, so a cluster can mix them (``--gpu-models`` on the emulator):
+
+* **a100** -- numbers from the lever-curve contract (parked 0.17, busy 0.84 of 250 W). ``idle``
+  equals ``parked`` (the contract has one idle number), ``load(duty) = duty`` and ``w = 0.6``
+  (assumed). Nothing here is our own measurement.
+* **t4** -- our own measurement (``curves/gpu-hardware.json``, GKE, 1 Dec 2026): parked 17.6 W,
+  idle with the model loaded 32.7 W, busy 67.6 W; ``load`` is the measured curve against GPU
+  utilisation; ``w = 1`` (power did not move between 3 and 14 requests in the batch).
+
+* ``parked`` -- power with no server on the GPU, as a fraction of nominal.
+* ``idle`` -- power with a server loaded but no requests. On the T4 this is almost twice the
+  parked power: the loaded model keeps the memory and the clocks awake.
 * ``busy_role`` -- power when fully busy, which depends on what the GPU is doing:
   prefill 0.92, decode 0.79, mixed ("mono") 0.84 (contract ``states``).
 * ``duty`` -- 0..1, share of time the GPU ran any request (reported by the serving pod).
@@ -23,9 +34,11 @@ Model, per GPU:
   With ``w = 0`` the model is linear in fill, and moving load between replicas changes
   total power by nothing -- the flaw this term fixes (consolidation must save power,
   as the contract's replica-removal depth says it does).
-* ``clock_ratio**3`` -- dynamic power scales roughly with frequency x voltage^2, and
-  voltage tracks frequency, so cubic. A textbook approximation (assumed), used only so the
-  clock lever has a plausible effect; the contract's measured clock depth replaces it.
+* ``clock_mult`` -- what a clock lock does to the power above idle: the table measured on the
+  T4 (:class:`pbo.hardware.ClockCurve`). The first version used the textbook cube law
+  (frequency x voltage^2) instead; the T4 lost 23 % at half clock where the cube law says 88 %,
+  and the first experiment batch's "uniform slow-down wins" result came from that error. The
+  a100 type borrows the T4 table as fractions (assumed; no A100 clock measurement exists).
 
 A node with no serving pod (or one that stopped reporting) draws parked power.
 """
@@ -36,6 +49,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from pbo.curves import CurveBook
+from pbo.hardware import NO_CLOCK, ClockCurve, GpuFacts, Hardware, interp
 
 # Fallback numbers = the contract's values at 0.3 rev 2, used when no CurveBook is given (tests).
 _DEFAULT_BUSY = {"prefill": 0.92, "decode": 0.79, "mono": 0.84}
@@ -48,6 +62,10 @@ class PowerParams:
     busy_frac_by_role: Mapping[str, float] = field(default_factory=lambda: dict(_DEFAULT_BUSY))
     max_sm_clock_mhz: float = 1410.0  # A100 boost clock; only used for the SM-clock metric
     batch_independent_frac: float = 0.6  # ``w`` above; assumed until calibrated
+    idle_frac: float | None = None  # server loaded, no requests; None = same as parked
+    load_curve: tuple[tuple[float, float], ...] | None = None  # (duty, share of dynamic); None = linear
+    clock: ClockCurve = NO_CLOCK  # effect of a clock lock; NO_CLOCK = none
+    model_name: str = "NVIDIA A100-PCIE-40GB"
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.batch_independent_frac <= 1.0:
@@ -57,9 +75,34 @@ class PowerParams:
     def parked_w(self) -> float:
         return self.nominal_w * self.parked_frac
 
+    @property
+    def idle_w(self) -> float:
+        return self.nominal_w * (self.parked_frac if self.idle_frac is None else self.idle_frac)
+
+    @classmethod
+    def from_facts(cls, f: GpuFacts) -> PowerParams:
+        """An emulated node that behaves like a card we measured (the T4)."""
+        busy = f.busy_w / f.nominal_w
+        return cls(
+            nominal_w=f.nominal_w,
+            parked_frac=f.parked_w / f.nominal_w,
+            # Only mixed traffic was measured; the split roles reuse its busy power.
+            busy_frac_by_role={"prefill": busy, "decode": busy, "mono": busy},
+            max_sm_clock_mhz=f.max_sm_clock_mhz,
+            batch_independent_frac=f.batch_independent_frac,
+            idle_frac=f.idle_loaded_w / f.nominal_w,
+            load_curve=f.load_curve,
+            clock=f.clock,
+            model_name=f.name,
+        )
+
     @classmethod
     def from_curvebook(
-        cls, book: CurveBook, nominal_w: float = 250.0, batch_independent_frac: float = 0.6
+        cls,
+        book: CurveBook,
+        nominal_w: float = 250.0,
+        batch_independent_frac: float = 0.6,
+        clock: ClockCurve = NO_CLOCK,
     ) -> PowerParams:
         """Read parked and busy fractions from the lever-curve contract's ``states``."""
 
@@ -70,6 +113,7 @@ class PowerParams:
         return cls(
             nominal_w=nominal_w,
             batch_independent_frac=batch_independent_frac,
+            clock=clock,
             parked_frac=frac("parked", "any", 0.17),
             busy_frac_by_role={
                 "prefill": frac("busy", "prefill", _DEFAULT_BUSY["prefill"]),
@@ -91,6 +135,23 @@ def gpu_watts(p: PowerParams, role: str | None, duty: float, fill: float, clock_
         return min(max(x, 0.0), 1.0)
 
     w = p.batch_independent_frac
-    load = clamp(duty) * (w + (1.0 - w) * clamp(fill))
-    dynamic = (p.busy_frac_by_role[role] - p.parked_frac) * load * clamp(clock_ratio) ** 3
-    return p.nominal_w * (p.parked_frac + dynamic)
+    by_duty = interp(p.load_curve, clamp(duty)) if p.load_curve else clamp(duty)
+    load = by_duty * (w + (1.0 - w) * clamp(fill))
+    idle = p.idle_w / p.nominal_w
+    dynamic = (p.busy_frac_by_role[role] - idle) * load * p.clock.power_mult(clamp(clock_ratio))
+    return p.nominal_w * (idle + dynamic)
+
+
+GPU_MODELS = ("a100", "t4")
+
+
+def params_for(gpu_model: str, book: CurveBook, hw: Hardware, batch_independent_frac: float = 0.6) -> PowerParams:
+    """Power model of an emulated node of type ``gpu_model`` ("a100" or "t4")."""
+    if gpu_model == "t4":
+        facts = hw.get("Tesla T4")
+        if facts is None:
+            raise ValueError("gpu-hardware.json has no 'Tesla T4' entry")
+        return PowerParams.from_facts(facts)
+    if gpu_model == "a100":
+        return PowerParams.from_curvebook(book, batch_independent_frac=batch_independent_frac, clock=hw.fallback_clock)
+    raise ValueError(f"unknown GPU model {gpu_model!r}; expected one of {GPU_MODELS}")

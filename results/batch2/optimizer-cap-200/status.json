@@ -1,0 +1,67 @@
+{
+  "aboveTargetSeconds": 0,
+  "actions": [
+    {
+      "at": 1796181556.4268968,
+      "measuredWatts": 651.4,
+      "move": "flex admit 1->0; pbo/mock-llm 5->3",
+      "nodes": "pbo-worker3,pbo-worker4",
+      "policy": "optimizer"
+    },
+    {
+      "at": 1796181677.4983613,
+      "move": "spike measured",
+      "spikeWatts": 0
+    }
+  ],
+  "baselineWatts": 651.4,
+  "biasWatts": -7.3,
+  "clockByType": {},
+  "clockRatio": 1,
+  "effectiveMarginWatts": 119.8,
+  "flexAdmit": 1,
+  "holdUntil": 1796182277.4983613,
+  "instantWatts": 482.3,
+  "lastMove": "replica",
+  "lastMoveAt": 1796181556.4268968,
+  "lastTickAt": 1796182287.3880665,
+  "measuredWatts": 393.3,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 34.2,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 428.5,
+  "phase": "Done",
+  "plan": {
+    "byType": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 1,
+      "Tesla T4 (emulated)": 2
+    },
+    "clock": {},
+    "feasible": false,
+    "flexAdmit": 0,
+    "model": "calibration per GPU type 2026-12-02T01:38:28Z",
+    "predictedWatts": 396.9,
+    "reason": "no plan meets 332 W within the utilisation limit; deepest safe cut: 3 replicas (A100 1, T4 2), flex admit 0.00 -> 397 W",
+    "replicas": 3,
+    "utilisation": 0.575
+  },
+  "planTargetWatts": 331.6,
+  "postMovePeakWatts": 600.7,
+  "preMoveWatts": 651.4,
+  "rampMet": true,
+  "reachedAt": 1796181677.4983613,
+  "releaseStartedAt": 1796182282.3104155,
+  "replicas": 3,
+  "replicasByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 1,
+    "Tesla T4 (emulated)": 2
+  },
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "measured",
+  "spikeWatts": 0,
+  "startedAt": 1796181556.4268968,
+  "targetWatts": 451.4
+}

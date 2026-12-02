@@ -34,6 +34,8 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
+from pbo.hardware import NO_CLOCK, ClockCurve
+
 
 @dataclass(frozen=True)
 class PowerModel:
@@ -87,3 +89,60 @@ class PowerModel:
         active = max(replicas, 0)
         per = rate / active if active else 0.0
         return active * self.node_w(per) + max(nodes - active, 0) * self.parked_w + self.bias_w
+
+
+# -- a cluster with more than one kind of GPU ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class GpuType:
+    """The GPU nodes of one type (as reported in DCGM's ``modelName`` label) and how they behave."""
+
+    name: str
+    nodes: int  # GPU nodes of this type the pool can occupy (parked ones still draw parked watts)
+    model: PowerModel  # node watts vs requests/s per replica, measured for this type
+    clock: ClockCurve = NO_CLOCK  # effect of a clock lock on this type
+
+    def node_w(self, x: float, clock_ratio: float = 1.0) -> float:
+        """Watts of one node of this type serving ``x`` req/s with its clock locked at ``clock_ratio``.
+
+        A clock lock scales only the power above the node's own idle level (the curve at zero
+        load); the idle floor does not move. That is how the lock was measured on the T4.
+        """
+        floor = self.model.node_w(0.0)
+        return floor + (self.model.node_w(x) - floor) * self.clock.power_mult(clock_ratio)
+
+
+@dataclass(frozen=True)
+class Fleet:
+    """Every GPU type in the pool. With one type and no clock lock this is exactly ``PowerModel``."""
+
+    types: tuple[GpuType, ...]
+    bias_w: float = 0.0
+    source: str = "contract prior"
+
+    def with_bias(self, bias_w: float) -> Fleet:
+        return replace(self, bias_w=bias_w)
+
+    @property
+    def nodes(self) -> int:
+        return sum(t.nodes for t in self.types)
+
+    def cluster_w(self, replicas: Mapping[str, int], clocks: Mapping[str, float], rate: float) -> float:
+        """Predicted cluster watts with ``replicas[type]`` replicas running on each type.
+
+        The Service gives every replica the same share of requests whatever GPU it sits on, so
+        each one serves ``rate / total replicas``.
+        """
+        total = sum(max(n, 0) for n in replicas.values())
+        x = rate / total if total else 0.0
+        watts = self.bias_w
+        for t in self.types:
+            n = min(max(replicas.get(t.name, 0), 0), t.nodes)
+            watts += n * t.node_w(x, clocks.get(t.name, 1.0)) + (t.nodes - n) * t.model.parked_w
+        return watts
+
+    @staticmethod
+    def single(model: PowerModel, nodes: int, name: str = "all") -> Fleet:
+        """A pool of identical GPUs (the case before GPU types existed)."""
+        return Fleet((GpuType(name, nodes, replace(model, bias_w=0.0)),), model.bias_w, model.source)

@@ -28,8 +28,10 @@ from typing import Any
 import kopf
 
 from pbo.curves import load_curves
+from pbo.hardware import Hardware, load_hardware
 from pbo.operator import levers, policy
 from pbo.operator.adapters import AdmissionClient, Kube, Prometheus, carry_out, load_kube_config
+from pbo.operator.model import Fleet, PowerModel
 
 GROUP, VERSION, PLURAL = "pbo.dev", "v1alpha1", "powerbudgets"
 TICK_S = 5.0
@@ -38,12 +40,14 @@ MODEL_CM = ("pbo", "pbo-power-model")  # written by scripts/calibrate.py
 PROM_URL = os.environ.get("PBO_PROMETHEUS_URL", "http://kps-prometheus.monitoring.svc:9090")
 ADMISSION_URL = os.environ.get("PBO_ADMISSION_URL", "http://admission.pbo.svc:8080")
 CURVES = os.environ.get("PBO_CURVES", "curves/lever-curves-v0.3.json")
+HARDWARE = os.environ.get("PBO_HARDWARE", "curves/gpu-hardware.json")
 
 log = logging.getLogger("pbo.operator")
 _prom = Prometheus(PROM_URL)
 _adm = AdmissionClient(ADMISSION_URL)
 _kube: Kube | None = None
 _book: levers.LeverBook | None = None
+_hw: Hardware | None = None
 
 
 def kube() -> Kube:
@@ -67,6 +71,19 @@ def book() -> levers.LeverBook:
     return _book
 
 
+def hardware() -> Hardware:
+    """Our own GPU measurements, read once. Without the file: no parked-watts overrides, no clock lever."""
+    global _hw
+    if _hw is None:
+        try:
+            _hw = load_hardware(HARDWARE)
+        except Exception as e:
+            log.error("GPU hardware file unusable (%s); clock locks will have no predicted effect", e)
+            _hw = Hardware({})
+        log.info("hardware: %s; clock fallback: %s", sorted(_hw.types), _hw.fallback_clock.source)
+    return _hw
+
+
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_: Any) -> None:
     # Keep kopf's own bookkeeping out of .status so it only shows the event.
@@ -74,6 +91,7 @@ def configure(settings: kopf.OperatorSettings, **_: Any) -> None:
     settings.persistence.diffbase_storage = kopf.AnnotationsDiffBaseStorage(prefix="pbo.dev")
     settings.posting.level = logging.INFO  # also post INFO messages as Kubernetes Events
     book()
+    hardware()
 
 
 @kopf.on.create(GROUP, VERSION, PLURAL)
@@ -97,6 +115,7 @@ def tick(spec: kopf.Spec, status: kopf.Status, patch: kopf.Patch, body: kopf.Bod
         return  # already marked Invalid
     st = policy.State.from_k8s(status)
     k, b = kube(), book()
+    node_types = _prom.node_types()
     obs = policy.Observation(
         now=time.time(),
         cluster_w=_prom.cluster_watts(),
@@ -106,8 +125,16 @@ def tick(spec: kopf.Spec, status: kopf.Status, patch: kopf.Patch, body: kopf.Bod
         pools=k.pools(str(spec.get("scope", DEFAULT_SCOPE)), _prom.fill_by_node()),
         # only needed once, when the event starts
         noise_w=_prom.noise_watts() if st.phase == policy.PENDING else None,
+        node_types=node_types,
     )
-    model = policy.make_model(k.power_points(*MODEL_CM), b, sp.capacity_rps)
+    # One power curve per GPU model the nodes report. If Prometheus gave no node list this tick,
+    # fall back to a single curve; the policy waits anyway when there is no power reading.
+    calibration = k.power_model(*MODEL_CM)
+    model: PowerModel | Fleet = (
+        policy.make_fleet(calibration, node_types, b, hardware(), sp.capacity_rps)
+        if node_types
+        else policy.make_model((calibration or {}).get("points"), b, sp.capacity_rps)
+    )
     new, actions = policy.step(sp, b, model, st, obs)
     for a in actions:
         carry_out(a, k, _adm)
@@ -116,10 +143,8 @@ def tick(spec: kopf.Spec, status: kopf.Status, patch: kopf.Patch, body: kopf.Bod
     level = policy.admission_level(new)
     if level is not None:
         _adm.set(policy.SetAdmission(level, sp.flex_action))
-    clock = policy.clock_level(new)  # uniform policy: keep every replica at the event's clock
-    if clock is not None:
-        for key in new.original:
-            carry_out(policy.SetClock(key, clock), k, _adm)
+    for lock in policy.clock_actions(new, node_types):  # keep the event's clock locks in force
+        carry_out(lock, k, _adm)
     if new.phase != st.phase:
         kopf.info(body, reason=new.phase, message=new.message)
     patch.status.update(new.to_k8s())

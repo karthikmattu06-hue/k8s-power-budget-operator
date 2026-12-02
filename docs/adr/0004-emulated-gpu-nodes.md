@@ -1,6 +1,6 @@
 # ADR-0004: Emulated GPU nodes -- per-node power DaemonSet, vLLM/DCGM metric names, monolithic pods first
 
-Date: 2026-10-22 · Status: accepted
+Date: 2026-10-22 · Status: accepted; clock law and node types superseded by ADR-0009
 
 ## Context
 

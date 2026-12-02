@@ -15,6 +15,10 @@ this process plays that role:
    a node with no pod still reports -- like real hardware that still draws idle power.
 
 One emulated GPU per node (gpu="0"), matching the one-replica-per-node layout of Phase 1.
+
+Which GPU a node pretends to be is set per node name: ``--gpu-models "pbo-worker=t4,pbo-worker2=t4"``
+(every other node gets ``--default-gpu-model``, a100). The type shows up in the ``modelName`` label,
+exactly where a real DCGM exporter reports it, and that label is how the operator tells types apart.
 """
 
 from __future__ import annotations
@@ -35,11 +39,21 @@ from prometheus_client.exposition import CONTENT_TYPE_LATEST
 from prometheus_client.registry import Collector
 
 from pbo.curves import load_curves
-from pbo.emulator.power import PowerParams, gpu_watts
+from pbo.emulator.power import GPU_MODELS, PowerParams, gpu_watts, params_for
+from pbo.hardware import EMULATED_SUFFIX, load_hardware
 
 log = logging.getLogger("pbo.emulator")
 
-MODEL_NAME = "NVIDIA A100-PCIE-40GB (emulated)"
+
+def parse_gpu_models(text: str) -> dict[str, str]:
+    """``"node-a=t4,node-b=a100"`` -> {"node-a": "t4", "node-b": "a100"}."""
+    out: dict[str, str] = {}
+    for part in filter(None, (x.strip() for x in text.split(","))):
+        node, _, model = part.partition("=")
+        if model not in GPU_MODELS:
+            raise ValueError(f"bad --gpu-models entry {part!r}; expected node=<{'|'.join(GPU_MODELS)}>")
+        out[node.strip()] = model
+    return out
 
 
 @dataclass
@@ -105,7 +119,8 @@ class GpuEmulator(Collector):
         r = self.live(now)
         # Same label names as dcgm-exporter; pod/namespace are empty when nothing is running.
         names = ["gpu", "UUID", "device", "modelName", "Hostname", "pod", "namespace"]
-        values = ["0", self.uuid, "nvidia0", MODEL_NAME, self.node, r.pod if r else "", r.namespace if r else ""]
+        model = self.params.model_name + EMULATED_SUFFIX
+        values = ["0", self.uuid, "nvidia0", model, self.node, r.pod if r else "", r.namespace if r else ""]
 
         def gauge(name: str, doc: str, v: float) -> GaugeMetricFamily:
             g = GaugeMetricFamily(name, doc, labels=names)
@@ -165,20 +180,22 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Emulated DCGM exporter for one node")
     ap.add_argument("--port", type=int, default=9500)
     ap.add_argument("--curves", default=os.environ.get("PBO_CURVES", "curves/lever-curves-v0.3.json"))
-    ap.add_argument("--nominal-w", type=float, default=250.0)
     ap.add_argument("--stale-s", type=float, default=3.0)
     ap.add_argument(
         "--batch-independent-frac", type=float, default=0.6, help="w: share of dynamic power independent of batch"
     )
+    ap.add_argument("--hardware", default=os.environ.get("PBO_HARDWARE", "curves/gpu-hardware.json"))
+    ap.add_argument("--gpu-models", default=os.environ.get("PBO_GPU_MODELS", ""), help="node=model,... overrides")
+    ap.add_argument("--default-gpu-model", choices=GPU_MODELS, default="a100")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    params = PowerParams.from_curvebook(
-        load_curves(args.curves), nominal_w=args.nominal_w, batch_independent_frac=args.batch_independent_frac
-    )
     node = os.environ.get("NODE_NAME", socket.gethostname())
+    gpu_model = parse_gpu_models(args.gpu_models).get(node, args.default_gpu_model)
+    params = params_for(gpu_model, load_curves(args.curves), load_hardware(args.hardware), args.batch_independent_frac)
     log.info(
-        "node=%s parked=%.1f W busy=%s w=%.2f",
-        node, params.parked_w, dict(params.busy_frac_by_role), params.batch_independent_frac,
+        "node=%s gpu=%s parked=%.1f W idle=%.1f W busy=%s w=%.2f clock table: %s",
+        node, gpu_model, params.parked_w, params.idle_w, dict(params.busy_frac_by_role),
+        params.batch_independent_frac, params.clock.source,
     )  # fmt: skip
     web.run_app(make_app(params, node, args.stale_s), port=args.port, access_log=None)
 

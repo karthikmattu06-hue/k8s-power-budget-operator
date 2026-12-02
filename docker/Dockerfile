@@ -7,7 +7,8 @@ FROM python:3.12-slim
 
 # No .pyc files, unbuffered logs (so `kubectl logs` shows lines immediately).
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    PBO_CURVES=/app/curves/lever-curves-v0.3.json
+    PBO_CURVES=/app/curves/lever-curves-v0.3.json \
+    PBO_HARDWARE=/app/curves/gpu-hardware.json
 
 WORKDIR /app
 # Copy only what the install needs first, so Docker caches the dependency layer.

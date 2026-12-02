@@ -1,0 +1,72 @@
+{
+  "aboveTargetSeconds": 0,
+  "actions": [
+    {
+      "at": 1796187889.5127778,
+      "measuredWatts": 645,
+      "move": "flex admit 1->0.9; clock A100 1->0.5; pbo/mock-llm 5->4",
+      "nodes": "pbo-worker5",
+      "policy": "optimizer"
+    },
+    {
+      "at": 1796188010.6756616,
+      "move": "spike measured",
+      "spikeWatts": 0
+    }
+  ],
+  "baselineWatts": 645,
+  "biasWatts": 9.1,
+  "clockByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 0.5,
+    "Tesla T4 (emulated)": 1
+  },
+  "clockRatio": 1,
+  "effectiveMarginWatts": 73.8,
+  "flexAdmit": 1,
+  "holdUntil": 1796188610.6756616,
+  "instantWatts": 643.5,
+  "lastMove": "replica",
+  "lastMoveAt": 1796187889.5127778,
+  "lastTickAt": 1796188616.048527,
+  "measuredWatts": 509,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 21.1,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 506.9,
+  "phase": "Done",
+  "plan": {
+    "byType": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 2,
+      "Tesla T4 (emulated)": 2
+    },
+    "clock": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 0.5
+    },
+    "feasible": true,
+    "flexAdmit": 0.9,
+    "model": "calibration per GPU type 2026-12-02T01:38:28Z",
+    "predictedWatts": 466.6,
+    "reason": "cheapest plan meeting 471 W: 4 replicas (A100 2, T4 2), flex admit 0.90, clock A100 0.5 -> 467 W predicted, util 0.57",
+    "replicas": 4,
+    "utilisation": 0.565
+  },
+  "planTargetWatts": 471.2,
+  "postMovePeakWatts": 502.5,
+  "preMoveWatts": 645,
+  "rampMet": true,
+  "reachedAt": 1796188010.6756616,
+  "releaseStartedAt": 1796188610.956208,
+  "replicas": 4,
+  "replicasByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 2,
+    "Tesla T4 (emulated)": 2
+  },
+  "shortfallWatts": 0,
+  "spikePending": false,
+  "spikeSource": "measured",
+  "spikeWatts": 0,
+  "startedAt": 1796187889.5127778,
+  "targetWatts": 545
+}

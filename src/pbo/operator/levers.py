@@ -116,7 +116,8 @@ def from_contract(book: CurveBook, pool: str = "mono") -> LeverBook:
             allowed.add(lever)
     src["authority"] = "contract"
     # Clock locking is a root lever in the contract (it changes the hardware, not the workload).
-    # Its depth and speed are n/a there; the emulator's clock^3 model stands in (assumed).
+    # Its depth and speed are n/a there; the effect comes from our own measurement instead
+    # (curves/gpu-hardware.json, read by pbo.hardware), and the speed is the 10 s default.
     root = set()
     clock = book.find("gpu_clock_lock", "decode") or book.find("gpu_clock_lock", "prefill")
     if clock and all(e.authority == "root" for e in clock):

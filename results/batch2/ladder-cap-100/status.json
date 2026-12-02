@@ -1,0 +1,85 @@
+{
+  "aboveTargetSeconds": 520.5,
+  "actions": [
+    {
+      "at": 1796178512.5626597,
+      "measuredWatts": 633.9,
+      "move": "flex admit 1->0",
+      "policy": "ladder"
+    },
+    {
+      "at": 1796178555.5407803,
+      "measuredWatts": 591.9,
+      "move": "pbo/mock-llm 5->4",
+      "nodes": "pbo-worker2",
+      "policy": "ladder"
+    },
+    {
+      "at": 1796178677.113344,
+      "move": "spike measured",
+      "spikeWatts": 46.9
+    },
+    {
+      "at": 1796178677.113344,
+      "measuredWatts": 595.3,
+      "move": "pbo/mock-llm 4->3",
+      "nodes": "pbo-worker",
+      "policy": "ladder"
+    },
+    {
+      "at": 1796178798.027893,
+      "move": "spike measured",
+      "spikeWatts": 0.1
+    }
+  ],
+  "baselineWatts": 633.9,
+  "biasWatts": -22.3,
+  "clockByType": {},
+  "clockRatio": 1,
+  "effectiveMarginWatts": 51.3,
+  "flexAdmit": 1,
+  "holdUntil": 1796179413.1623304,
+  "instantWatts": 562.4,
+  "lastMove": "replica",
+  "lastMoveAt": 1796178677.113344,
+  "lastTickAt": 1796179422.905505,
+  "measuredWatts": 551.8,
+  "message": "replicas Ready; flex readmitted; event done",
+  "noiseWatts": 14.7,
+  "originalReplicas": {
+    "pbo/mock-llm": 5
+  },
+  "peakHoldWatts": 608,
+  "phase": "Done",
+  "plan": {
+    "byType": {
+      "NVIDIA A100-PCIE-40GB (emulated)": 3,
+      "Tesla T4 (emulated)": 0
+    },
+    "clock": {},
+    "feasible": false,
+    "flexAdmit": 0,
+    "model": "calibration per GPU type 2026-12-02T01:38:28Z",
+    "predictedWatts": 547.6,
+    "reason": "ladder step: none",
+    "replicas": 3,
+    "utilisation": 0.555
+  },
+  "planTargetWatts": 482.5,
+  "postMovePeakWatts": 595.4,
+  "preMoveWatts": 595.3,
+  "rampMet": false,
+  "reachedAt": 1796179367.5007389,
+  "releaseStartedAt": 1796179417.864892,
+  "replicas": 3,
+  "replicasByType": {
+    "NVIDIA A100-PCIE-40GB (emulated)": 3,
+    "Tesla T4 (emulated)": 0
+  },
+  "shortfallWatts": 65.1,
+  "spikePending": false,
+  "spikeSource": "measured",
+  "spikeWatts": 46.9,
+  "startedAt": 1796178512.5626597,
+  "targetWatts": 533.9
+}

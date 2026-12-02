@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from pbo.curves import load_curves
-from pbo.emulator.power import PowerParams, gpu_watts
+from pbo.emulator.power import PowerParams, gpu_watts, params_for
+from pbo.hardware import NO_CLOCK, load_hardware
 from pbo.mockserve.model import (
     BusyTracker,
     ServingParams,
@@ -15,21 +16,28 @@ from pbo.mockserve.model import (
 )
 
 CONTRACT = Path(__file__).resolve().parents[1] / "curves" / "lever-curves-v0.3.json"
+HW = load_hardware(Path(__file__).resolve().parents[1] / "curves" / "gpu-hardware.json")
+T4_CLOCK = HW.types["Tesla T4"].clock
 P = ServingParams()
+PC = ServingParams(clock=T4_CLOCK)  # latency under a clock lock follows the measured T4 table
 
 
 # -- latency model -----------------------------------------------------------
 
 
-def test_prefill_scales_inversely_with_clock() -> None:
-    assert prefill_seconds(4000, 1.0, P) == pytest.approx(1.0)
-    assert prefill_seconds(4000, 0.5, P) == pytest.approx(2.0)
+def test_prefill_follows_the_measured_clock_table() -> None:
+    assert prefill_seconds(4000, 1.0, PC) == pytest.approx(1.0)
+    assert prefill_seconds(4000, 0.5, PC) == pytest.approx(1.02)  # measured: almost nothing at half clock
+    assert prefill_seconds(4000, 0.25, PC) == pytest.approx(2.10)
+    assert prefill_seconds(4000, 0.5, P) == pytest.approx(1.0)  # no table: the clock has no effect
 
 
-def test_decode_is_flat_above_knee_and_slows_below() -> None:
-    assert decode_clock_factor(1.0, P) == 1.0
-    assert decode_clock_factor(0.6, P) == 1.0
-    assert decode_clock_factor(0.3, P) == pytest.approx(2.0)
+def test_decode_is_flat_to_half_clock_then_slows() -> None:
+    assert decode_clock_factor(1.0, PC) == 1.0
+    assert decode_clock_factor(0.5, PC) == 1.0
+    assert decode_clock_factor(0.38, PC) == pytest.approx(1.18)
+    assert decode_clock_factor(0.25, PC) == pytest.approx(2.14)
+    assert 1.0 < decode_clock_factor(0.44, PC) < 1.18  # straight line between measured rows
 
 
 def test_tpot_grows_with_batch_and_caps_at_full() -> None:
@@ -91,11 +99,38 @@ def test_consolidation_saves_power_only_when_power_is_concave() -> None:
     assert cluster(linear, 5, 0.5) == pytest.approx(cluster(linear, 4, 0.625))  # the old flaw: zero saved
 
 
-def test_power_drops_with_clock_cubed() -> None:
-    p = PowerParams()
+def test_clock_lock_scales_power_above_idle_by_the_measured_table() -> None:
+    p = PowerParams(clock=T4_CLOCK)
     full = gpu_watts(p, "mono", 1.0, 1.0, 1.0) - p.parked_w
     half = gpu_watts(p, "mono", 1.0, 1.0, 0.5) - p.parked_w
-    assert half == pytest.approx(full / 8)
+    assert half == pytest.approx(0.77 * full)  # measured; the cube law would say 0.125
+    assert gpu_watts(PowerParams(clock=NO_CLOCK), "mono", 1.0, 1.0, 0.5) == pytest.approx(210.0)
+
+
+def test_t4_node_follows_the_gke_measurements() -> None:
+    book = load_curves(CONTRACT)
+    t4, a100 = params_for("t4", book, HW), params_for("a100", book, HW)
+    assert gpu_watts(t4, None, 0.0, 0.0, 1.0) == pytest.approx(17.6)  # no server: parked
+    assert gpu_watts(t4, "mono", 0.0, 0.0, 1.0) == pytest.approx(32.7)  # server loaded, no requests
+    assert gpu_watts(t4, "mono", 1.0, 0.2, 1.0) == pytest.approx(67.6)  # busy; batch size does not matter
+    assert gpu_watts(t4, "mono", 1.0, 0.9, 1.0) == pytest.approx(67.6)
+    assert gpu_watts(t4, "mono", 0.43, 0.1, 1.0) == pytest.approx(32.7 + 0.51 * (67.6 - 32.7))
+    assert gpu_watts(t4, "mono", 1.0, 0.5, 0.5) == pytest.approx(32.7 + 0.77 * (67.6 - 32.7))
+    assert t4.model_name == "Tesla T4" and t4.max_sm_clock_mhz == 1590
+    # The A100 keeps the contract's numbers and borrows the T4's clock table.
+    assert gpu_watts(a100, "mono", 1.0, 1.0, 1.0) == pytest.approx(210.0)
+    assert gpu_watts(a100, "mono", 1.0, 1.0, 0.5) == pytest.approx(42.5 + 0.77 * 167.5)
+    assert "borrowed" in a100.clock.source
+    with pytest.raises(ValueError):
+        params_for("h100", book, HW)
+
+
+def test_clock_levels_respect_the_slowdown_limit() -> None:
+    assert T4_CLOCK.levels(1.2) == (1.0, 0.755, 0.5, 0.38)  # 0.25 is 2.14x slower: excluded
+    assert T4_CLOCK.levels(1.0) == (1.0, 0.755, 0.5)
+    assert T4_CLOCK.levels(3.0)[-1] == 0.25
+    assert NO_CLOCK.levels(1.2) == (1.0,)
+    assert HW.get("Tesla T4 (emulated)") is HW.get("Tesla T4") and HW.get("NVIDIA A100-PCIE-40GB") is None
 
 
 def test_bad_inputs_are_rejected() -> None:

@@ -3,17 +3,20 @@
 The mock serving pod uses this to decide how long to "think" before it answers,
 so that latency responds to the same things a real vLLM replica responds to:
 
-* **Prefill** (reading the prompt) is compute-bound: its time grows with prompt
-  length and shrinks with GPU clock. Halve the clock, double the prefill time.
-* **Decode** (writing tokens one by one) is memory-bandwidth-bound: lowering the
-  clock barely matters until it falls below a "knee" (~0.6 of max, per PowerSlider),
-  after which it slows in proportion. Decode also slows a little as the batch fills,
-  because every running request shares each forward pass.
+* **Prefill** (reading the prompt): its time grows with prompt length.
+* **Decode** (writing tokens one by one) slows a little as the batch fills, because every
+  running request shares each forward pass.
+* **GPU clock.** Both phases slow down by the factors *measured* on a T4 under a clock lock
+  (``curves/gpu-hardware.json``): nothing down to half the maximum clock, +18 % per token at
+  0.38, 2.1x at 0.25. The first version assumed prefill time doubled when the clock halved and
+  that decode had a knee at 0.6 (from the PowerSlider paper); the T4 showed no slow-down in
+  either phase at half clock, so the assumptions were replaced by the table. Without a table
+  (``clock=NO_CLOCK``, the default in unit tests) the clock has no effect on latency.
 * **Batch slots**: a replica runs at most ``max_batch`` requests at once; the rest
   wait in a queue. Waiting is where TTFT blows up under overload.
 
-All numbers are illustrative defaults for a mid-size model on one data-centre GPU.
-They are not measurements; the point of the emulated cluster is the *shape* of the
+The speeds are illustrative defaults for a mid-size model on one data-centre GPU, not
+measurements (only the clock table is measured); the point of the emulated cluster is the *shape* of the
 response (queueing, clock sensitivity), which the operator's control loop reacts to.
 """
 
@@ -21,6 +24,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import NamedTuple
+
+from pbo.hardware import NO_CLOCK, ClockCurve
 
 ROLES = ("prefill", "decode", "mono")
 
@@ -33,13 +38,11 @@ class ServingParams:
     prefill_tok_per_s: float = 4000.0  # prompt tokens per second at full clock
     tpot_base_s: float = 0.020  # time per output token, empty batch, full clock
     tpot_batch_slope: float = 0.5  # +50 % TPOT when the batch is full
-    decode_clock_knee: float = 0.6  # decode is clock-insensitive above this ratio
+    clock: ClockCurve = NO_CLOCK  # measured slow-down under a clock lock; NO_CLOCK = none
 
     def __post_init__(self) -> None:
         if self.max_batch < 1:
             raise ValueError("max_batch must be >= 1")
-        if not 0.0 < self.decode_clock_knee <= 1.0:
-            raise ValueError("decode_clock_knee must be in (0, 1]")
 
 
 def _check_clock(clock_ratio: float) -> None:
@@ -49,18 +52,18 @@ def _check_clock(clock_ratio: float) -> None:
 
 
 def prefill_seconds(prompt_tokens: int, clock_ratio: float, p: ServingParams) -> float:
-    """Time to process the prompt. Compute-bound, so inversely proportional to clock."""
+    """Time to process the prompt, stretched by the measured time-to-first-token factor."""
     _check_clock(clock_ratio)
-    return max(prompt_tokens, 0) / (p.prefill_tok_per_s * clock_ratio)
+    return max(prompt_tokens, 0) / p.prefill_tok_per_s * p.clock.ttft_mult(clock_ratio)
 
 
 def decode_clock_factor(clock_ratio: float, p: ServingParams) -> float:
-    """Slow-down of decode due to clock: 1.0 above the knee, knee/clock below it.
+    """Slow-down of decode under a clock lock, from the measured table.
 
-    Example with knee 0.6: clock 0.8 -> 1.0 (no change); clock 0.3 -> 2.0 (twice as slow).
+    With the T4 table: clock 0.5 -> 1.0 (no change); 0.38 -> 1.18; 0.25 -> 2.14.
     """
     _check_clock(clock_ratio)
-    return 1.0 if clock_ratio >= p.decode_clock_knee else p.decode_clock_knee / clock_ratio
+    return p.clock.tpot_mult(clock_ratio)
 
 
 def tpot_seconds(active: int, clock_ratio: float, p: ServingParams) -> float:

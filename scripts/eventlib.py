@@ -16,6 +16,9 @@ Scores
 * cap_peak_w          highest single 5-s reading during the hold; cap_above_s seconds above target
 * intervals           aligned 5-min averages fully inside the hold (start time, watts)
 * p99 TTFT per tier   over the whole event, client side
+* p99 end-to-end      premium and standard, whole request (a clock lock slows tokens, not the
+                      first token, so TTFT alone would hide its cost)
+* hold_*              replicas and clock per GPU type, and flex admit level, during the hold
 * release_ok          flex readmitted only after replicas were Ready; replicas and watts back
 * failed_protected    premium + standard requests that failed during the event
 * achieved_w          baseline minus mean hold watts; flex_shed_frac share of flex not served
@@ -35,6 +38,8 @@ INSTANT_W = "sum(DCGM_FI_DEV_POWER_USAGE)"
 SHORT_W = "avg_over_time(sum(DCGM_FI_DEV_POWER_USAGE)[20s:5s])"  # sum first, then average
 OUTCOMES = "sum by (tier, outcome) (pbo_loadgen_requests_total)"
 P99_EVENT = 'histogram_quantile(0.99, sum by (le) (increase(pbo_loadgen_ttft_seconds_bucket{{tier="{tier}"}}[{w}s])))'
+E2E_P99_EVENT = 'histogram_quantile(0.99, sum by (le) (increase(pbo_loadgen_e2e_seconds_bucket{{tier="{tier}"}}[{w}s])))'
+E2E_P50_EVENT = 'histogram_quantile(0.5, sum by (le) (increase(pbo_loadgen_e2e_seconds_bucket{{tier="{tier}"}}[{w}s])))'
 TIER_P99 = 'histogram_quantile(0.99, sum by (le) (rate(pbo_loadgen_ttft_seconds_bucket{{tier="{tier}"}}[1m])))'
 # Time series saved for the figure (name -> PromQL). One value per 5 s step.
 SERIES = {
@@ -43,6 +48,10 @@ SERIES = {
     "flex_admit": "max(pbo_admission_flex_admit)",
     "replicas_ready": 'sum(kube_deployment_status_replicas_ready{deployment="mock-llm"})',
     "clock": "avg(pbo_clock_ratio)",
+    "clock_min": "min(pbo_clock_ratio)",
+    "watts_t4": 'sum(DCGM_FI_DEV_POWER_USAGE{modelName=~"Tesla T4.*"})',
+    "watts_a100": 'sum(DCGM_FI_DEV_POWER_USAGE{modelName=~".*A100.*"})',
+    "premium_e2e_p99": 'histogram_quantile(0.99, sum by (le) (rate(pbo_loadgen_e2e_seconds_bucket{tier="premium"}[1m])))',
     **{f"{tier}_p99": TIER_P99.format(tier=tier) for tier in ("premium", "standard", "flex")},
     "rps_admitted": 'sum(rate(pbo_admission_requests_total{decision="admitted"}[1m]))',
     "rps_offered": "sum(rate(pbo_admission_arrivals_total[1m]))",
@@ -100,6 +109,7 @@ def run_event(
 
     samples: list[dict[str, Any]] = []
     st: dict[str, Any] = {}
+    held: dict[str, Any] = {}  # last status seen while holding (the Done status has the knobs reset)
     printed = -15.0
     deadline = t0 + float(spec.get("rampSeconds", 600)) + float(spec.get("holdSeconds", 900)) + 300
     while time.time() < deadline:
@@ -107,6 +117,8 @@ def run_event(
         d, r = deployment("mock-llm")
         s = {"t": time.time(), "phase": st.get("phase", "?"), "flex": st.get("flexAdmit"), "desired": d, "ready": r}
         samples.append(s)
+        if st.get("phase") == "Holding":
+            held = st
         if verbose and (s["t"] - t0 - printed >= 15 or st.get("phase") == "Done"):
             printed = s["t"] - t0
             flex = s["flex"] if s["flex"] is not None else "-"
@@ -141,6 +153,8 @@ def run_event(
             intervals.append([a, round(sum(vals) / len(vals), 1)])
     span = int(hold_until - started)
     p99 = {t: scalar(P99_EVENT.format(tier=t, w=span)) for t in ("premium", "standard", "flex")}
+    e2e99 = {t: scalar(E2E_P99_EVENT.format(tier=t, w=span)) for t in ("premium", "standard")}
+    e2e50 = {t: scalar(E2E_P50_EVENT.format(tier=t, w=span)) for t in ("premium", "standard")}
     rel = [s for s in samples if s["phase"] == "Releasing"]
     early = [s for s in rel if (s["flex"] or 0) >= 1.0 and s["ready"] < s["desired"]]
     base = float(st.get("baselineWatts") or float("nan"))
@@ -176,6 +190,16 @@ def run_event(
         "premium_p99_s": round(p99["premium"], 3),
         "standard_p99_s": round(p99["standard"], 3),
         "flex_p99_s": round(p99["flex"], 3),
+        "premium_e2e_p50_s": round(e2e50["premium"], 2),
+        "premium_e2e_p99_s": round(e2e99["premium"], 2),
+        "standard_e2e_p99_s": round(e2e99["standard"], 2),
+        "hold_replicas": held.get("replicas"),
+        "hold_replicas_by_type": held.get("replicasByType"),
+        "hold_clock_by_type": {k: v for k, v in (held.get("clockByType") or {}).items() if v < 1},
+        "hold_clock_min": held.get("clockRatio"),
+        "hold_flex_admit": held.get("flexAdmit"),
+        "shortfall_w": held.get("shortfallWatts"),
+        "allow_root": bool(spec.get("allowRoot", False)),
         "flex_shed_frac": round(flex_shed / flex_all, 3) if flex_all else 0.0,
         "failed_protected": failed,
         "release_ok": not early and deployment("mock-llm") == (orig, orig) and w_after >= 0.95 * base,

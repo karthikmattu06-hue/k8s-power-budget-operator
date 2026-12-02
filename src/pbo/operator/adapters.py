@@ -43,6 +43,8 @@ NODES = "count(DCGM_FI_DEV_POWER_USAGE)"
 NOISE_W = (
     "stddev_over_time((sum(DCGM_FI_DEV_POWER_USAGE) - avg_over_time(sum(DCGM_FI_DEV_POWER_USAGE)[20s:5s]))[2m:5s])"
 )
+# Which GPU each node carries: DCGM puts the model name in a label on every sample.
+NODE_TYPES = "count by (node, modelName) (DCGM_FI_DEV_POWER_USAGE)"
 FILL_BY_NODE = "avg by (node) (avg_over_time(pbo_batch_fill[20s]))"
 # Offered load = everything that *arrives* at the proxy, whatever is then decided for it.
 OFFERED_BY_TIER = "sum by (tier) (rate(pbo_admission_arrivals_total[1m]))"
@@ -82,6 +84,17 @@ class Prometheus:
     def nodes(self) -> int:
         n = self._one(NODES)
         return int(n) if n else 0
+
+    def node_types(self) -> dict[str, str]:
+        """GPU node -> the GPU model it reports ({} if Prometheus cannot be reached)."""
+        url = f"{self.url}/api/v1/query?" + urllib.parse.urlencode({"query": NODE_TYPES})
+        try:
+            with urllib.request.urlopen(url, timeout=self.timeout_s) as r:
+                data = json.load(r)["data"]["result"]
+        except Exception as e:
+            log.warning("Prometheus query failed: %s", e)
+            return {}
+        return {s["metric"]["node"]: s["metric"].get("modelName", "unknown") for s in data if "node" in s["metric"]}
 
     def fill_by_node(self) -> dict[str, float]:
         try:
@@ -140,8 +153,9 @@ class Kube:
             out.append(Pool(f"{ns}/{name}", int(d.spec.replicas or 0), ready, tuple(pods)))
         return tuple(out)
 
-    def power_points(self, namespace: str, name: str) -> list[list[float]] | None:
-        """Calibration points from ConfigMap ``name`` (key ``model.json``), or None if absent."""
+    def power_model(self, namespace: str, name: str) -> dict[str, Any] | None:
+        """The calibration written by scripts/calibrate.py (ConfigMap ``name``, key ``model.json``):
+        ``{"points": [...], "types": {"<GPU model>": {"points": [...]}}, ...}``. None if absent."""
         try:
             cm = self.core.read_namespaced_config_map(name, namespace)
         except client.exceptions.ApiException as e:
@@ -149,9 +163,12 @@ class Kube:
                 return None
             raise
         raw = (cm.data or {}).get("model.json")
-        if not raw:
-            return None
-        points = json.loads(raw).get("points")
+        data = json.loads(raw) if raw else None
+        return data if isinstance(data, dict) else None
+
+    def power_points(self, namespace: str, name: str) -> list[list[float]] | None:
+        """Cluster-wide calibration points only (one curve for every GPU), or None if absent."""
+        points = (self.power_model(namespace, name) or {}).get("points")
         return [list(map(float, p)) for p in points] if points else None
 
     def apply(self, action: ScaleDown | Restore) -> None:
@@ -192,7 +209,8 @@ class AdmissionClient:
 
 
 def set_clock(action: SetClock, kube: Kube, port: int = 8000, timeout_s: float = 3.0) -> int:
-    """POST the clock ratio to every running replica of the pool (the mock's emulated GPU clock).
+    """POST the clock ratio to the pool's running replicas (the mock's emulated GPU clock):
+    all of them, or only those on ``action.nodes`` when the lock is for one GPU type.
 
     On real GPUs this becomes a call to a privileged per-node agent (Phase 4). Returns how many
     replicas accepted it.
@@ -206,6 +224,8 @@ def set_clock(action: SetClock, kube: Kube, port: int = 8000, timeout_s: float =
     for p in kube.core.list_namespaced_pod(ns, label_selector=sel).items:
         ip = p.status.pod_ip if p.status else None
         if not ip or (p.metadata and p.metadata.deletion_timestamp):
+            continue
+        if action.nodes and (p.spec.node_name if p.spec else None) not in action.nodes:
             continue
         req = urllib.request.Request(f"http://{ip}:{port}/admin/lever", data=data, method="POST",
                                      headers={"Content-Type": "application/json"})  # fmt: skip

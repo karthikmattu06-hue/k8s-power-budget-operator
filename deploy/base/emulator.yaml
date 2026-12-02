@@ -17,7 +17,9 @@ spec:
       containers:
         - name: emulator
           image: pbo:dev
-          command: ["pbo-emulator", "--port", "9500"]
+          # Which GPU each node pretends to be. Two workers behave like the Tesla T4 measured on
+          # GKE (curves/gpu-hardware.json); the rest are the contract's A100. Node names are kind's.
+          command: ["pbo-emulator", "--port", "9500", "--gpu-models", "pbo-worker=t4,pbo-worker2=t4"]
           env:
             # Downward API: Kubernetes fills these in, so each pod knows its node.
             - name: NODE_NAME

@@ -11,6 +11,7 @@ import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -213,6 +214,34 @@ def test_loadgen_drives_mock_open_loop() -> None:
         ok = sum(float(x) for x in re.findall(r'pbo_loadgen_requests_total\{outcome="ok",tier="\w+"\} (\S+)', text))
         assert ok >= 20  # ~40 arrivals expected in 1 s
         assert "http_" not in text and 'outcome="error"' not in text
+        await c.close()
+
+    run(body)
+
+
+def test_emulator_node_takes_its_gpu_model_from_the_node_map() -> None:
+    from pbo.curves import load_curves
+    from pbo.emulator.power import params_for
+    from pbo.hardware import load_hardware
+
+    root = Path(__file__).resolve().parents[1] / "curves"
+    assert emu.parse_gpu_models("pbo-worker=t4, pbo-worker2=a100") == {"pbo-worker": "t4", "pbo-worker2": "a100"}
+    assert emu.parse_gpu_models("") == {}
+    with pytest.raises(ValueError):
+        emu.parse_gpu_models("pbo-worker=h100")
+
+    async def body() -> None:
+        t4 = params_for("t4", load_curves(root / "lever-curves-v0.3.json"), load_hardware(root / "gpu-hardware.json"))
+        c = await _client(emu.make_app(t4, node="pbo-worker"))
+        m = await (await c.get("/metrics")).text()
+        assert metric(m, "DCGM_FI_DEV_POWER_USAGE", modelName="Tesla T4 (emulated)") == pytest.approx(17.6)
+        await c.post("/state", json={"pod": "p1", "role": "mono", "duty": 0.0, "fill": 0.0, "clock_ratio": 1.0})
+        m = await (await c.get("/metrics")).text()
+        assert metric(m, "DCGM_FI_DEV_POWER_USAGE", pod="p1") == pytest.approx(32.7)  # loaded but idle
+        await c.post("/state", json={"pod": "p1", "role": "mono", "duty": 1.0, "fill": 0.4, "clock_ratio": 0.5})
+        m = await (await c.get("/metrics")).text()
+        assert metric(m, "DCGM_FI_DEV_POWER_USAGE", pod="p1") == pytest.approx(32.7 + 0.77 * 34.9)
+        assert metric(m, "DCGM_FI_DEV_SM_CLOCK", pod="p1") == pytest.approx(795.0)
         await c.close()
 
     run(body)
