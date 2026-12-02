@@ -58,7 +58,30 @@ steps every clock down together. That is the comparison: the same levers without
 * Circularity to state in the report: on emulated nodes the clock response *is* the T4 table by
   construction, and the operator predicts with the same table. Only the load curve is learned
   independently (calibration). The table is independent evidence only for the real T4.
-* The A100's clock response is borrowed, not measured, and the two emulated types serve requests
-  at the same speed; they differ in power only. Both are simplifications.
+* The two emulated types serve requests at the same speed; they differ in power only.
 * The clock table is one load level, 60 s per row, about +-8 W of noise per row. Good enough to
   reject the cube law; not a precise curve.
+
+## Amendment, 2 Dec 2026: the A100 gets its own clock table
+
+Batch 2 ran with the A100-like nodes borrowing the T4's clock table. A companion measurement study
+(11 Nov 2026, 8 x NVIDIA A100-SXM4-40GB, clock locks on the decode GPU of a split vLLM pair) shows
+the A100 responds far more strongly:
+
+| clock lock (x max 1410 MHz) | power above idle | median time per token |
+|---|---|---|
+| 0.78 (1100 MHz) | 60 % | +12 % |
+| 0.57 (810 MHz) | 49 % | +36 % |
+
+(The T4 at the same ratios: 96 % and about 85 %, with no slow-down.) The T4 under load already
+runs at about 0.7 of its maximum clock because its 70 W limit binds, so a lock above that does
+nothing; the A100 at half its power limit runs at full clock, so a lock bites at once.
+
+* `curves/gpu-hardware.json` gains `clock_curves`, a clock-only table for GPU models whose power
+  levels come from elsewhere. The emulated A100 nodes, the mock server on those nodes and the
+  operator all use it. The mock server now takes the same node-to-GPU map as the emulator.
+* Batch 2's clock runs therefore **understate** what a clock lock does on A100-like nodes, which
+  made uniform slow-down look worse than it is. Batch 3 reruns the eight clock-using events;
+  the two policies that never touch the clock (optimiser without permission, ladder) are unaffected.
+* Still an approximation: a 400 W SXM4 board stands in for the 250 W PCIE, the load was decode-only,
+  and nothing is measured between 0.78 and full clock or below 0.57.

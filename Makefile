@@ -5,7 +5,7 @@ BIN := $(VENV)/bin
 
 .PHONY: help install fmt lint type test check stage0 clean \
         kind-up image prom deploy phase1 smoke calibrate smoke2 experiments report prom-ui kind-down \
-        gke-up gke-creds gke-image gke-deploy gke-session1 gke-clock gke-gmp gke-down
+        gke-up gke-creds gke-image gke-deploy gke-session1 gke-clock gke-gmp gke-deploy3 gke-calibrate3 gke-event3 gke-down
 
 # Phase 1: local kind cluster
 CLUSTER ?= pbo
@@ -128,6 +128,27 @@ gke-clock: ## T4 measurement: lock the GPU clock at several levels under load (~
 
 gke-gmp: ## compare data freshness: our Prometheus vs Google's Managed Prometheus (2 min)
 	python3 scripts/gmp_freshness.py --project $(GKE_PROJECT)
+
+# Session 3: the whole system on GKE. Create the cluster with GKE_CPU_NODES=3 (one emulated server each).
+RUN ?= optclock-cap-150
+RPS ?= 6
+gke-deploy3: ## session 3: emulated servers + vLLM on the T4 behind one Service, proxy, operator
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+	helm upgrade --install kps prometheus-community/kube-prometheus-stack --version $(KPS_VERSION) \
+	  -n monitoring --create-namespace -f deploy/prometheus/values-kind.yaml --wait --timeout 10m
+	kubectl kustomize deploy/gke/session3 | sed "s#image: pbo:dev#image: $(GKE_REPO):$$(cat .gke-tag)#" | kubectl apply -f -
+	kubectl -n pbo rollout status ds/gpu-agent --timeout=300s
+	kubectl -n pbo rollout status ds/gpu-emulator --timeout=300s
+	kubectl -n pbo rollout status deploy/mock-llm --timeout=300s
+	kubectl -n pbo rollout status deploy/admission --timeout=300s
+	kubectl -n pbo rollout status deploy/pbo-operator --timeout=300s
+	@echo "vLLM's first start takes 10-20 min (image pull + model download). Watch: kubectl -n pbo get pods -w"
+
+gke-calibrate3: ## session 3: power curve per GPU model, real T4 included (~8 min)
+	python3 scripts/calibrate.py --rates 0,1.5,3,4.5,6,7.5
+
+gke-event3: ## session 3: one power-budget event; RUN=<id from experiments.py --list> RPS=<load>
+	python3 scripts/experiments.py --batch gke3 --only $(RUN) --rps $(RPS)
 
 gke-down: ## DESTROY the GKE cluster (run after every session)
 	$(TF) destroy -auto-approve $(TF_VARS)

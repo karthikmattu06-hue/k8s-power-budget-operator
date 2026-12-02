@@ -1,0 +1,28 @@
+# GKE, session 3: the whole system with one real GPU in it.
+#   3 CPU nodes, each an emulated A100 server (mock-llm + power emulator); GKE_CPU_NODES=3
+#   1 T4 node: vLLM (real inference) + the GPU agent (real watts, real clock locks)
+# All four servers sit behind one Service, so each gets an equal share of the load. The operator
+# may park and slow the emulated servers, and may slow (not remove) the real one.
+# `make gke-deploy3` replaces image pbo:dev with the Artifact Registry path.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - gpu-agent.yaml
+  - vllm.yaml
+  - podmonitor-real.yaml
+patches:
+  # Three mock servers (one per CPU node), labelled so the shared Service finds them.
+  - target: { kind: Deployment, name: mock-llm }
+    patch: |-
+      - { op: replace, path: /spec/replicas, value: 3 }
+      - { op: add, path: /spec/template/metadata/labels/pbo.dev~1serves, value: llm }
+      - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: "" }   # all A100 here
+  # The Service in front of the servers now selects mock and vLLM pods alike.
+  - target: { kind: Service, name: mock-llm }
+    patch: |-
+      - { op: replace, path: /spec/selector, value: { pbo.dev/serves: llm } }
+  # Every emulated node here is an A100 (kind's per-node T4 map does not apply: the T4 is real).
+  - target: { kind: DaemonSet, name: gpu-emulator }
+    patch: |-
+      - { op: replace, path: /spec/template/spec/containers/0/command, value: ["pbo-emulator", "--port", "9500"] }

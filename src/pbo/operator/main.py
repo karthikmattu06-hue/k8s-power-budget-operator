@@ -37,6 +37,8 @@ GROUP, VERSION, PLURAL = "pbo.dev", "v1alpha1", "powerbudgets"
 TICK_S = 5.0
 DEFAULT_SCOPE = "pbo.dev/sheddable=true"  # owners opt in with this label (consent)
 MODEL_CM = ("pbo", "pbo-power-model")  # written by scripts/calibrate.py
+# Serving pods the operator may slow but must not remove (their owner labels them).
+PINNED = ("pbo", "pbo.dev/pinned=true")
 PROM_URL = os.environ.get("PBO_PROMETHEUS_URL", "http://kps-prometheus.monitoring.svc:9090")
 ADMISSION_URL = os.environ.get("PBO_ADMISSION_URL", "http://admission.pbo.svc:8080")
 CURVES = os.environ.get("PBO_CURVES", "curves/lever-curves-v0.3.json")
@@ -131,7 +133,7 @@ def tick(spec: kopf.Spec, status: kopf.Status, patch: kopf.Patch, body: kopf.Bod
     # fall back to a single curve; the policy waits anyway when there is no power reading.
     calibration = k.power_model(*MODEL_CM)
     model: PowerModel | Fleet = (
-        policy.make_fleet(calibration, node_types, b, hardware(), sp.capacity_rps)
+        policy.make_fleet(calibration, node_types, b, hardware(), sp.capacity_rps, tuple(k.nodes_with(*PINNED)))
         if node_types
         else policy.make_model((calibration or {}).get("points"), b, sp.capacity_rps)
     )

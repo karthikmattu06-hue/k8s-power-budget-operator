@@ -12,7 +12,13 @@ textbook cube law (power ~ clock^3). The T4 measured on 1 Dec 2026 does nothing 
 locking at half the maximum clock removed 23 % of the power above idle, where the cube law says
 88 %. So the table below is the measurement, and :class:`ClockCurve` only interpolates it.
 
-A GPU type we have not measured borrows the fallback table (the T4's), and is labelled as such.
+The A100 has no full entry (its power levels come from the lever-curve contract), but it has its
+own clock table under ``clock_curves``, measured on an A100-SXM4 in a companion study. It responds
+far more than the T4: 60 % of the power above idle left at 0.78 x max clock, for 12 % slower
+tokens. A GPU model with no table at all borrows the fallback (the T4's), labelled as assumed.
+
+Which GPU each *emulated* node pretends to be is a per-node map (``parse_gpu_models``), shared by
+the power emulator and the mock server so that watts and latency follow the same table.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -98,15 +104,18 @@ class GpuFacts:
 class Hardware:
     types: Mapping[str, GpuFacts]
     fallback_clock: ClockCurve = NO_CLOCK
+    clock_only: Mapping[str, ClockCurve] = field(default_factory=dict)  # models with only a clock table
 
     def get(self, model_name: str) -> GpuFacts | None:
         """Look a GPU up by the name it reports (DCGM's ``modelName``), emulated or real."""
         return self.types.get(model_name.removesuffix(EMULATED_SUFFIX))
 
     def clock_for(self, model_name: str) -> ClockCurve:
-        """The type's own clock table, or the borrowed fallback (labelled) if it has none."""
+        """The model's own clock table (full entry, or clock-only entry); else the borrowed fallback."""
         facts = self.get(model_name)
-        return facts.clock if facts is not None else self.fallback_clock
+        if facts is not None:
+            return facts.clock
+        return self.clock_only.get(model_name.removesuffix(EMULATED_SUFFIX), self.fallback_clock)
 
 
 def _clock(entry: Mapping[str, Any], source: str) -> ClockCurve:
@@ -136,7 +145,26 @@ def parse_hardware(raw: Mapping[str, Any]) -> Hardware:
     fallback = NO_CLOCK
     if fb in types:
         fallback = ClockCurve(types[fb].clock.rows, f"borrowed from {fb} (assumed)")
-    return Hardware(types, fallback)
+    clock_only = {
+        name: _clock(entry, f"measured: {name} family (companion study)")
+        for name, entry in raw.get("clock_curves", {}).items()
+    }
+    return Hardware(types, fallback, clock_only)
+
+
+# Emulated GPU models: short name on the command line -> the model name DCGM would report.
+GPU_MODELS = {"a100": "NVIDIA A100-PCIE-40GB", "t4": "Tesla T4"}
+
+
+def parse_gpu_models(text: str) -> dict[str, str]:
+    """``"node-a=t4,node-b=a100"`` -> {"node-a": "t4", "node-b": "a100"}."""
+    out: dict[str, str] = {}
+    for part in filter(None, (x.strip() for x in text.split(","))):
+        node, _, model = part.partition("=")
+        if model not in GPU_MODELS:
+            raise ValueError(f"bad --gpu-models entry {part!r}; expected node=<{'|'.join(GPU_MODELS)}>")
+        out[node.strip()] = model
+    return out
 
 
 def load_hardware(path: str | Path = DEFAULT_PATH) -> Hardware:

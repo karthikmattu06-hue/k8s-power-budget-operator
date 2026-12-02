@@ -57,3 +57,27 @@ Results land in `results/gke-<time>/`: `ladder.csv`, `park.json`, `park_trace.cs
 | `terraform destroy` fails | Run it again; if it still fails, delete the cluster in the console and paste the error. |
 
 For anything else: save the output (`... 2>&1 | tee file.log`) in the repo folder and say "done".
+
+## Session 3: a power-budget event with the real T4 in the cluster
+
+What runs: three CPU nodes, each an emulated A100 server; the T4 node with vLLM and the GPU agent;
+one Service in front of all four servers; the admission proxy, load generator, Prometheus and the
+operator. The operator may park and slow the emulated servers. The vLLM server is *pinned*
+(label `pbo.dev/pinned: "true"`): it takes its share of the load and its GPU clock may be locked,
+through the agent, but the operator never removes it.
+
+```bash
+make gke-up GKE_CPU_NODES=3 2>&1 | tee gke3-up.log        # ~10 min
+make gke-image 2>&1 | tee gke3-image.log
+make gke-deploy3 2>&1 | tee gke3-deploy.log               # then wait for vllm 1/1 (10-20 min)
+kubectl -n pbo get pods -o wide                           # 3 mock-llm, 3 gpu-emulator, vllm, gpu-agent, ...
+make gke-calibrate3 2>&1 | tee gke3-calibrate.log         # ~8 min; one curve per GPU model
+make gke-event3 2>&1 | tee gke3-event.log                 # ~17 min: -150 W cap at 6 req/s
+make gke-down GKE_CPU_NODES=3
+```
+
+Another event: `make gke-event3 RUN=optclock-cap-100 RPS=6` (ids: `python3 scripts/experiments.py --list`).
+To watch the real GPU during an event:
+`kubectl -n pbo exec ds/gpu-agent -- sh -c 'wget -qO- localhost:9500/state'` (lock_mhz, lease_s, watts).
+
+Results land in `results/gke3/<run id>/`, the same files as on kind.

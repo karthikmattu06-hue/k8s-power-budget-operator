@@ -6,7 +6,7 @@ import pytest
 
 from pbo.curves import load_curves
 from pbo.emulator.power import PowerParams, gpu_watts, params_for
-from pbo.hardware import NO_CLOCK, load_hardware
+from pbo.hardware import NO_CLOCK, load_hardware, parse_gpu_models
 from pbo.mockserve.model import (
     BusyTracker,
     ServingParams,
@@ -117,10 +117,14 @@ def test_t4_node_follows_the_gke_measurements() -> None:
     assert gpu_watts(t4, "mono", 0.43, 0.1, 1.0) == pytest.approx(32.7 + 0.51 * (67.6 - 32.7))
     assert gpu_watts(t4, "mono", 1.0, 0.5, 0.5) == pytest.approx(32.7 + 0.77 * (67.6 - 32.7))
     assert t4.model_name == "Tesla T4" and t4.max_sm_clock_mhz == 1590
-    # The A100 keeps the contract's numbers and borrows the T4's clock table.
+    # The A100 keeps the contract's power levels and has its own clock table (A100-SXM4, companion
+    # study): far stronger than the T4's. 0.78 x max clock leaves 60.5 % of the power above idle.
     assert gpu_watts(a100, "mono", 1.0, 1.0, 1.0) == pytest.approx(210.0)
-    assert gpu_watts(a100, "mono", 1.0, 1.0, 0.5) == pytest.approx(42.5 + 0.77 * 167.5)
-    assert "borrowed" in a100.clock.source
+    assert gpu_watts(a100, "mono", 1.0, 1.0, 0.78) == pytest.approx(42.5 + 0.605 * 167.5)
+    assert gpu_watts(a100, "mono", 1.0, 1.0, 0.4) == pytest.approx(42.5 + 0.49 * 167.5)  # flat below 0.574
+    assert "A100" in a100.clock.source and a100.clock.levels(1.2) == (1.0, 0.78)
+    assert a100.clock.levels(1.4) == (1.0, 0.78, 0.574) and a100.clock.tpot_mult(0.78) == pytest.approx(1.12)
+    assert "borrowed" in HW.clock_for("Some Other GPU").source  # no table of its own: the T4's, labelled
     with pytest.raises(ValueError):
         params_for("h100", book, HW)
 
@@ -131,6 +135,7 @@ def test_clock_levels_respect_the_slowdown_limit() -> None:
     assert T4_CLOCK.levels(3.0)[-1] == 0.25
     assert NO_CLOCK.levels(1.2) == (1.0,)
     assert HW.get("Tesla T4 (emulated)") is HW.get("Tesla T4") and HW.get("NVIDIA A100-PCIE-40GB") is None
+    assert parse_gpu_models("pbo-worker=t4, pbo-worker2=a100") == {"pbo-worker": "t4", "pbo-worker2": "a100"}
 
 
 def test_bad_inputs_are_rejected() -> None:

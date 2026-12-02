@@ -31,6 +31,9 @@ spec:
           image: pbo:dev
           command: ["pbo-mockserve", "--port", "8000", "--role", "mono"]
           env:
+            # Same node -> GPU map as the power emulator (deploy/base/emulator.yaml): latency under
+            # a clock lock follows the table of the GPU this node pretends to be.
+            - { name: PBO_GPU_MODELS, value: "pbo-worker=t4,pbo-worker2=t4" }
             - name: PBO_EMULATOR_URL
               value: http://gpu-emulator-local.pbo.svc:9500/state
             - name: NODE_NAME

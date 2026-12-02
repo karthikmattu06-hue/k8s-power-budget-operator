@@ -40,20 +40,9 @@ from prometheus_client.registry import Collector
 
 from pbo.curves import load_curves
 from pbo.emulator.power import GPU_MODELS, PowerParams, gpu_watts, params_for
-from pbo.hardware import EMULATED_SUFFIX, load_hardware
+from pbo.hardware import EMULATED_SUFFIX, load_hardware, parse_gpu_models
 
 log = logging.getLogger("pbo.emulator")
-
-
-def parse_gpu_models(text: str) -> dict[str, str]:
-    """``"node-a=t4,node-b=a100"`` -> {"node-a": "t4", "node-b": "a100"}."""
-    out: dict[str, str] = {}
-    for part in filter(None, (x.strip() for x in text.split(","))):
-        node, _, model = part.partition("=")
-        if model not in GPU_MODELS:
-            raise ValueError(f"bad --gpu-models entry {part!r}; expected node=<{'|'.join(GPU_MODELS)}>")
-        out[node.strip()] = model
-    return out
 
 
 @dataclass

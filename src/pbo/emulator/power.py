@@ -14,7 +14,7 @@ Two GPU types are emulated, so a cluster can mix them (``--gpu-models`` on the e
 
 * **a100** -- numbers from the lever-curve contract (parked 0.17, busy 0.84 of 250 W). ``idle``
   equals ``parked`` (the contract has one idle number), ``load(duty) = duty`` and ``w = 0.6``
-  (assumed). Nothing here is our own measurement.
+  (assumed). The clock table is measured (companion study); the rest is the contract's.
 * **t4** -- our own measurement (``curves/gpu-hardware.json``, GKE, 1 Dec 2026): parked 17.6 W,
   idle with the model loaded 32.7 W, busy 67.6 W; ``load`` is the measured curve against GPU
   utilisation; ``w = 1`` (power did not move between 3 and 14 requests in the batch).
@@ -38,7 +38,8 @@ Two GPU types are emulated, so a cluster can mix them (``--gpu-models`` on the e
   T4 (:class:`pbo.hardware.ClockCurve`). The first version used the textbook cube law
   (frequency x voltage^2) instead; the T4 lost 23 % at half clock where the cube law says 88 %,
   and the first experiment batch's "uniform slow-down wins" result came from that error. The
-  a100 type borrows the T4 table as fractions (assumed; no A100 clock measurement exists).
+  a100 type has its own table, measured on an A100-SXM4 in a companion study (60 % left at
+  0.78 x max clock); batch 2 had borrowed the T4's table for it, which understated the lever.
 
 A node with no serving pod (or one that stopped reporting) draws parked power.
 """
@@ -49,6 +50,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from pbo.curves import CurveBook
+from pbo.hardware import GPU_MODELS as MODEL_NAMES
 from pbo.hardware import NO_CLOCK, ClockCurve, GpuFacts, Hardware, interp
 
 # Fallback numbers = the contract's values at 0.3 rev 2, used when no CurveBook is given (tests).
@@ -142,7 +144,7 @@ def gpu_watts(p: PowerParams, role: str | None, duty: float, fill: float, clock_
     return p.nominal_w * (idle + dynamic)
 
 
-GPU_MODELS = ("a100", "t4")
+GPU_MODELS = tuple(MODEL_NAMES)
 
 
 def params_for(gpu_model: str, book: CurveBook, hw: Hardware, batch_independent_frac: float = 0.6) -> PowerParams:
@@ -153,5 +155,7 @@ def params_for(gpu_model: str, book: CurveBook, hw: Hardware, batch_independent_
             raise ValueError("gpu-hardware.json has no 'Tesla T4' entry")
         return PowerParams.from_facts(facts)
     if gpu_model == "a100":
-        return PowerParams.from_curvebook(book, batch_independent_frac=batch_independent_frac, clock=hw.fallback_clock)
+        return PowerParams.from_curvebook(
+            book, batch_independent_frac=batch_independent_frac, clock=hw.clock_for(MODEL_NAMES["a100"])
+        )
     raise ValueError(f"unknown GPU model {gpu_model!r}; expected one of {GPU_MODELS}")

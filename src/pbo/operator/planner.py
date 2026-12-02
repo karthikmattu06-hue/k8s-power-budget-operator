@@ -123,8 +123,9 @@ def _util(
 ) -> float:
     """Utilisation of the busiest replica. Every replica gets the same share of requests; a
     clock-locked GPU works through its share more slowly, so it is the one that fills up first."""
-    total = max(sum(counts.values()), 1)
-    slow = max((t.clock.tpot_mult(clocks[t.name]) for t in fleet.types if counts[t.name] > 0), default=1.0)
+    total = max(fleet.serving(counts), 1)
+    busy = [t for t in fleet.types if counts[t.name] > 0 or t.pinned > 0]
+    slow = max((t.clock.tpot_mult(clocks[t.name]) for t in busy), default=1.0)
     return admitted / total * slow / capacity_rps
 
 
@@ -196,7 +197,7 @@ def optimise(cur: Knobs, load: Load, model: PowerModel | Fleet, c: Constraints) 
                 cost = (
                     shed
                     + REPLICA_COST * (cur.replicas - total)
-                    + CLOCK_COST * sum(counts[k] * (1.0 - clocks[k]) for k in names)
+                    + CLOCK_COST * sum((counts[t.name] + t.pinned) * (1.0 - clocks[t.name]) for t in fleet.types)
                 )
                 end = Knobs(total, f) if plain else Knobs(total, f, tuple(counts.items()), tuple(clocks.items()))
                 plan = Plan(end, w, u, shed, w <= c.target_w, _first_move(cur, end, cur_clk, clocks), "")

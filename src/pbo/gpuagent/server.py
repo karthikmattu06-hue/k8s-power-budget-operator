@@ -117,11 +117,16 @@ class Agent(Collector):
         return True
 
     async def lock_clock(self, mhz: float, lease_s: float) -> tuple[bool, str]:
+        # The operator repeats its lock every few seconds to keep the lease alive. If the GPU is
+        # already locked at this clock, only the lease needs extending; no need to run nvidia-smi.
+        if self.gpu.lock_mhz == float(int(mhz)):
+            self.gpu.lock_until = time.monotonic() + lease_s
+            return True, "lease renewed"
         rc, out = await self._run("-i", str(self.gpu_index), "-lgc", f"{int(mhz)},{int(mhz)}")
         self.gpu.last_cmd = f"-lgc {int(mhz)},{int(mhz)} -> rc {rc}: {out}"
         log.info(self.gpu.last_cmd)
         if rc == 0:
-            self.gpu.lock_mhz, self.gpu.lock_until = float(mhz), time.monotonic() + lease_s
+            self.gpu.lock_mhz, self.gpu.lock_until = float(int(mhz)), time.monotonic() + lease_s
         return rc == 0, out
 
     async def reset_clock(self, why: str = "requested") -> tuple[bool, str]:
@@ -192,12 +197,21 @@ async def post_clock(request: web.Request) -> web.Response:
         if body.get("reset"):
             ok, out = await agent.reset_clock()
         else:
-            mhz, lease = float(body["mhz"]), float(body.get("lease_s", 600))
+            lease = float(body.get("lease_s", 600))
+            if "ratio" in body:  # a fraction of this GPU's maximum clock (what the operator sends)
+                top = float(agent.gpu.values.get("clocks.max.sm") or 0)
+                if top <= 0 or not 0 < float(body["ratio"]) <= 1:
+                    raise ValueError("ratio must be in (0, 1] and the GPU must report clocks.max.sm")
+                mhz = float(round(float(body["ratio"]) * top))
+            else:
+                mhz = float(body["mhz"])
             if not 100 <= mhz <= 5000 or not 1 <= lease <= 3600:
                 raise ValueError("mhz must be 100-5000 and lease_s 1-3600")
             ok, out = await agent.lock_clock(mhz, lease)
     except (ValueError, KeyError, TypeError) as e:
-        raise web.HTTPBadRequest(text=f'expected {{"mhz": N, "lease_s": S}} or {{"reset": true}}: {e}') from e
+        raise web.HTTPBadRequest(
+            text=f'expected {{"mhz": N | "ratio": R, "lease_s": S}} or {{"reset": true}}: {e}'
+        ) from e
     return web.json_response({"ok": ok, "output": out, **agent.state()}, status=200 if ok else 502)
 
 

@@ -153,6 +153,17 @@ class Kube:
             out.append(Pool(f"{ns}/{name}", int(d.spec.replicas or 0), ready, tuple(pods)))
         return tuple(out)
 
+    def nodes_with(self, namespace: str, selector: str) -> dict[str, str]:
+        """node -> pod IP of the running pods in ``namespace`` matching ``selector`` (one per node)."""
+        out: dict[str, str] = {}
+        for p in self.core.list_namespaced_pod(namespace, label_selector=selector).items:
+            if p.metadata is None or p.spec is None or p.metadata.deletion_timestamp is not None:
+                continue
+            ip = p.status.pod_ip if p.status else None
+            if p.spec.node_name and ip:
+                out[str(p.spec.node_name)] = str(ip)
+        return out
+
     def power_model(self, namespace: str, name: str) -> dict[str, Any] | None:
         """The calibration written by scripts/calibrate.py (ConfigMap ``name``, key ``model.json``):
         ``{"points": [...], "types": {"<GPU model>": {"points": [...]}}, ...}``. None if absent."""
@@ -208,12 +219,19 @@ class AdmissionClient:
             return False
 
 
+AGENT_SELECTOR = "app=gpu-agent"
+AGENT_PORT = 9500
+AGENT_LEASE_S = 60.0
+
+
 def set_clock(action: SetClock, kube: Kube, port: int = 8000, timeout_s: float = 3.0) -> int:
     """POST the clock ratio to the pool's running replicas (the mock's emulated GPU clock):
     all of them, or only those on ``action.nodes`` when the lock is for one GPU type.
 
-    On real GPUs this becomes a call to a privileged per-node agent (Phase 4). Returns how many
-    replicas accepted it.
+    A real GPU has no such endpoint on its server; there the lock goes to the privileged GPU agent
+    on the node (``app=gpu-agent``), which runs ``nvidia-smi``. The agent holds the lock on a
+    60 s lease that this function renews every tick, so if the operator dies the GPU unlocks
+    itself. Returns how many replicas and agents accepted it.
     """
     ns, name = action.pool.split("/", 1)
     d = kube.apps.read_namespaced_deployment(name, ns)
@@ -234,6 +252,18 @@ def set_clock(action: SetClock, kube: Kube, port: int = 8000, timeout_s: float =
             ok += 1
         except Exception as e:
             log.warning("clock lever on %s failed: %s", ip, e)
+    # Real GPUs: one agent per node. A ratio of 1 means "no lock", which the agent calls a reset.
+    body = {"reset": True} if action.clock_ratio >= 0.999 else {"ratio": action.clock_ratio, "lease_s": AGENT_LEASE_S}
+    for node, ip in kube.nodes_with(ns, AGENT_SELECTOR).items():
+        if action.nodes and node not in action.nodes:
+            continue
+        req = urllib.request.Request(f"http://{ip}:{AGENT_PORT}/clock", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})  # fmt: skip
+        try:
+            urllib.request.urlopen(req, timeout=max(timeout_s, 8.0)).read()  # nvidia-smi takes a second or two
+            ok += 1
+        except Exception as e:
+            log.warning("clock lock via GPU agent on %s failed: %s", node, e)
     return ok
 
 

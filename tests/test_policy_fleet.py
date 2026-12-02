@@ -56,7 +56,7 @@ def occupancy(x: float, slow: float) -> tuple[float, float]:
 def node_watts(gpu: str, x: float | None, clock: float = 1.0) -> float:
     if x is None:
         return gpu_watts(PARAMS[gpu], None, 0, 0, 1)
-    duty, fill = occupancy(x, HW.fallback_clock.tpot_mult(clock))
+    duty, fill = occupancy(x, HW.clock_for(gpu).tpot_mult(clock))
     return gpu_watts(PARAMS[gpu], "mono", duty, fill, clock)
 
 
@@ -128,7 +128,7 @@ def test_make_fleet_takes_each_number_from_the_right_source() -> None:
     assert by_name[T4].model.parked_w == 17.6  # our measurement
     assert by_name[A100].model.parked_w == pytest.approx(42.5)  # the contract
     assert by_name[T4].model.node_w(0) == pytest.approx(32.7)  # calibration's zero-load step
-    assert "measured" in by_name[T4].clock.source and "borrowed" in by_name[A100].clock.source
+    assert "Tesla T4" in by_name[T4].clock.source and "A100" in by_name[A100].clock.source  # each its own table
     assert "per GPU type" in FLEET.source
     # No calibration: the contract prior, per type. No node list: one anonymous type.
     assert make_fleet(None, NODE_TYPES, BOOK, HW, 3.3).source == "contract prior"
@@ -201,3 +201,35 @@ def test_ladder_baseline_is_blind_to_gpu_type() -> None:
     held: State = seen["state"]  # type: ignore[assignment]
     assert seen["flex"] == 0.0 and held.replicas_by_type[T4] < 2
     assert sum(held.replicas_by_type.values()) == held.replicas
+
+
+def test_event_with_a_pinned_real_gpu_locks_its_clock_but_never_removes_it() -> None:
+    # GKE session 3 layout: the pool owns 4 emulated A100 replicas; the vLLM server on the real T4
+    # (node "t4") is pinned. 6 req/s over 5 servers.
+    real = "Tesla T4"
+    nodes = {"t4": real, "c1": A100, "c2": A100, "c3": A100, "c4": A100}
+    cal = {"types": {real: {"points": [[0, 32.7], [0.5, 63], [1.0, 67.2], [2.0, 67.9]]},
+                     A100: calibration()["types"][A100]}}  # fmt: skip
+    fleet = make_fleet(cal, nodes, BOOK, HW, 3.3, pinned_nodes=("t4",))
+    assert {t.name: (t.nodes, t.pinned) for t in fleet.types} == {A100: (4, 0), real: (1, 1)}
+    load = Load(4.0, 2.0)
+    pods = tuple(Replica(f"p-{n}", n, 0.4) for n in nodes if n != "t4")
+    pool = Pool("pbo/mock-llm", 4, 4, pods)
+    base = fleet.cluster_w({A100: 4, real: 0}, {}, 6.0)
+
+    def o(t: float, w: float) -> Observation:
+        return Observation(t, w, w, 5, load, (pool,), noise_w=5.0, node_types=nodes)
+
+    sp = spec(250, allow_root=True)  # deep enough that parking alone is not the cheapest answer
+    st, acts = step(sp, BOOK, fleet, State(), o(0, base))
+    assert st.replicas_by_type[real] == 0 and set(st.replicas_by_type) == {A100, real}
+    assert sum(st.replicas_by_type.values()) == st.replicas >= 1
+    gone = [n for a in acts if isinstance(a, ScaleDown) for n in a.victim_nodes]
+    assert "t4" not in gone  # the pinned server is never a victim
+    locks = {a.nodes: a.clock_ratio for a in acts if isinstance(a, SetClock)}
+    assert locks and all(r < 1.0 for r in locks.values())  # clock locks, one per GPU type's nodes
+    assert set(locks) <= {("t4",), ("c1", "c2", "c3", "c4")}
+    # Once settled under the aim, the event holds, and the locks are re-applied per node group.
+    st, _ = step(sp, BOOK, fleet, st, o(120, base - 320))
+    assert st.phase == HOLDING
+    assert {a.nodes for a in clock_actions(st, nodes)} == set(locks)

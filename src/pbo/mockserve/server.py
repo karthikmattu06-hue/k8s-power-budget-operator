@@ -41,7 +41,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from prometheus_client.exposition import CONTENT_TYPE_LATEST
 
-from pbo.hardware import load_hardware
+from pbo.hardware import GPU_MODELS, load_hardware, parse_gpu_models
 from pbo.mockserve.model import ROLES, BusyTracker, Occupancy, ServingParams, prefill_seconds, tpot_seconds
 
 log = logging.getLogger("pbo.mockserve")
@@ -309,11 +309,16 @@ def main() -> None:
     ap.add_argument("--model-name", default="mock-llm")
     ap.add_argument("--drain-s", type=float, default=30.0, help="max seconds to finish in-flight requests on shutdown")
     ap.add_argument("--hardware", default=os.environ.get("PBO_HARDWARE", "curves/gpu-hardware.json"))
+    ap.add_argument("--gpu-models", default=os.environ.get("PBO_GPU_MODELS", ""), help="node=model,... overrides")
+    ap.add_argument("--default-gpu-model", choices=tuple(GPU_MODELS), default="a100")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    # Latency under a clock lock follows the measured table (the T4's; see pbo.hardware).
-    clock = load_hardware(args.hardware).fallback_clock
-    log.info("clock slow-down table: %s", clock.source)
+    # Latency under a clock lock follows the measured table of the GPU this node pretends to be
+    # (the same per-node map the power emulator uses; see pbo.hardware).
+    node = os.environ.get("NODE_NAME", "")
+    gpu_model = parse_gpu_models(args.gpu_models).get(node, args.default_gpu_model)
+    clock = load_hardware(args.hardware).clock_for(GPU_MODELS[gpu_model])
+    log.info("node=%s gpu=%s clock slow-down table: %s", node, gpu_model, clock.source)
     app = make_app(
         ServingParams(max_batch=args.max_batch, clock=clock),
         role=args.role,

@@ -1,0 +1,22 @@
+# Scrape the real GPU's agent and vLLM every 5 s. (The base PodMonitor covers the mock servers,
+# the emulators, the proxy and the load generator.)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: pbo-real
+  namespace: pbo
+spec:
+  selector:
+    matchExpressions:
+      - { key: app, operator: In, values: [gpu-agent, vllm] }
+  podMetricsEndpoints:
+    - port: http          # vLLM
+      interval: 5s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+    - port: metrics       # gpu-agent
+      interval: 5s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node

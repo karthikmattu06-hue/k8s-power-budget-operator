@@ -225,10 +225,11 @@ def test_emulator_node_takes_its_gpu_model_from_the_node_map() -> None:
     from pbo.hardware import load_hardware
 
     root = Path(__file__).resolve().parents[1] / "curves"
-    assert emu.parse_gpu_models("pbo-worker=t4, pbo-worker2=a100") == {"pbo-worker": "t4", "pbo-worker2": "a100"}
-    assert emu.parse_gpu_models("") == {}
+    from pbo.hardware import parse_gpu_models
+
+    assert parse_gpu_models("") == {}
     with pytest.raises(ValueError):
-        emu.parse_gpu_models("pbo-worker=h100")
+        parse_gpu_models("pbo-worker=h100")
 
     async def body() -> None:
         t4 = params_for("t4", load_curves(root / "lever-curves-v0.3.json"), load_hardware(root / "gpu-hardware.json"))

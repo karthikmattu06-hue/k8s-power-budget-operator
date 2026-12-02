@@ -12,19 +12,76 @@
       "batch_independent_frac": 1.0,
       "load_curve": {
         "what": "share of (busy - idle_loaded) drawn, against GPU utilisation (share of time a request was running)",
-        "points": [[0.0, 0.0], [0.43, 0.51], [0.83, 0.87], [1.0, 1.0]]
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.43,
+            0.51
+          ],
+          [
+            0.83,
+            0.87
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ]
       },
       "clock_curve": {
         "what": "effect of locking the SM clock at ratio x max, at 1 request/s: multiplier on (watts - idle_loaded), on time per output token, and on time to first token. 60 s per level, one load; +-8 W noise per row. Power column made non-increasing (the 1200 and 1000 MHz rows averaged).",
-        "columns": ["clock_ratio", "power_mult", "tpot_mult", "ttft_mult"],
+        "columns": [
+          "clock_ratio",
+          "power_mult",
+          "tpot_mult",
+          "ttft_mult"
+        ],
         "points": [
-          [0.25, 0.44, 2.14, 2.10],
-          [0.38, 0.69, 1.18, 1.27],
-          [0.50, 0.77, 1.00, 1.02],
-          [0.63, 0.96, 1.00, 1.00],
-          [0.755, 0.96, 1.00, 1.00],
-          [0.88, 1.00, 1.00, 1.00],
-          [1.00, 1.00, 1.00, 1.00]
+          [
+            0.25,
+            0.44,
+            2.14,
+            2.1
+          ],
+          [
+            0.38,
+            0.69,
+            1.18,
+            1.27
+          ],
+          [
+            0.5,
+            0.77,
+            1.0,
+            1.02
+          ],
+          [
+            0.63,
+            0.96,
+            1.0,
+            1.0
+          ],
+          [
+            0.755,
+            0.96,
+            1.0,
+            1.0
+          ],
+          [
+            0.88,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
         ]
       },
       "unpark_s": 123.0
@@ -32,6 +89,38 @@
   },
   "clock_curve_fallback": {
     "type": "Tesla T4",
-    "why": "The only clock response measured so far. Other GPU types borrow it as fractions; this is an assumption until they are measured."
+    "why": "Used only for a GPU model with neither a full entry nor a clock_curves entry; then it is an assumption."
+  },
+  "clock_curves": {
+    "NVIDIA A100-PCIE-40GB": {
+      "source": "companion measurement study, 11 Nov 2026: NVIDIA A100-SXM4-40GB (400 W, max SM clock 1410 MHz), the decode GPU of a split prefill/decode vLLM pair, Qwen2.5-1.5B-Instruct. Clock locks at 1100 and 810 MHz, 120 s each, at 8, 16 and 24 req/s (three runs per level, averaged). Power is relative to that GPU's own idle with the server loaded (59.9 W, from drain events); latency columns are medians, hold vs the 60 s before. Applied here as fractions to the emulated 250 W A100-PCIE: a different board of the same family, so still an approximation.",
+      "what": "same columns as a type's clock_curve; used for GPU models that have no full entry under 'types'",
+      "columns": [
+        "clock_ratio",
+        "power_mult",
+        "tpot_mult",
+        "ttft_mult"
+      ],
+      "points": [
+        [
+          0.574,
+          0.49,
+          1.36,
+          1.07
+        ],
+        [
+          0.78,
+          0.605,
+          1.12,
+          1.04
+        ],
+        [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    }
   }
 }

@@ -72,6 +72,12 @@ def test_clock_lock_reset_and_lease(tmp_path: Path) -> None:
         assert st["lock_mhz"] is None and st["values"]["clocks.sm"] == 1590 and "lease expired" in st["last_cmd"]
         await c.post("/clock", json={"mhz": 700})
         assert (await (await c.post("/clock", json={"reset": True})).json())["lock_mhz"] is None
+        # The operator sends a fraction of the GPU's own maximum clock (1590 MHz on the fake T4).
+        r = await (await c.post("/clock", json={"ratio": 0.5, "lease_s": 1})).json()
+        assert r["ok"] and r["lock_mhz"] == 795
+        r = await (await c.post("/clock", json={"ratio": 0.5, "lease_s": 30})).json()  # same lock again
+        assert r["ok"] and r["output"] == "lease renewed" and r["lease_s"] > 20
+        assert (await c.post("/clock", json={"ratio": 1.5})).status == 400
         await c.close()
 
     run(body)

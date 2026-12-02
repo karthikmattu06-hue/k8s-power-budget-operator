@@ -102,6 +102,10 @@ class GpuType:
     nodes: int  # GPU nodes of this type the pool can occupy (parked ones still draw parked watts)
     model: PowerModel  # node watts vs requests/s per replica, measured for this type
     clock: ClockCurve = NO_CLOCK  # effect of a clock lock on this type
+    # Replicas on this type that take their share of requests but belong to a Deployment the
+    # operator may not scale (on GKE: the vLLM server on the real T4, whose restart takes two
+    # minutes). The operator may still lock their GPU's clock.
+    pinned: int = 0
 
     def node_w(self, x: float, clock_ratio: float = 1.0) -> float:
         """Watts of one node of this type serving ``x`` req/s with its clock locked at ``clock_ratio``.
@@ -134,13 +138,17 @@ class Fleet:
         The Service gives every replica the same share of requests whatever GPU it sits on, so
         each one serves ``rate / total replicas``.
         """
-        total = sum(max(n, 0) for n in replicas.values())
+        total = self.serving(replicas)
         x = rate / total if total else 0.0
         watts = self.bias_w
         for t in self.types:
-            n = min(max(replicas.get(t.name, 0), 0), t.nodes)
+            n = min(max(replicas.get(t.name, 0), 0) + t.pinned, t.nodes)
             watts += n * t.node_w(x, clocks.get(t.name, 1.0)) + (t.nodes - n) * t.model.parked_w
         return watts
+
+    def serving(self, replicas: Mapping[str, int]) -> int:
+        """Replicas taking traffic: the pool's own (``replicas``) plus the pinned ones."""
+        return sum(max(n, 0) for n in replicas.values()) + sum(t.pinned for t in self.types)
 
     @staticmethod
     def single(model: PowerModel, nodes: int, name: str = "all") -> Fleet:

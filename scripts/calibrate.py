@@ -51,7 +51,11 @@ def main() -> int:
         if ready != desired:
             print(f"mock-llm not fully ready ({ready}/{desired}); try again shortly")
             return 1
-        print(f"calibrating with {ready} replicas: {args.rates} req/s, {args.hold} s each")
+        # Servers that share the load but belong to another Deployment (GKE: vLLM on the real T4).
+        pinned = len(kubectl("-n", "pbo", "get", "pods", "-l", "pbo.dev/pinned=true",
+                             "--field-selector=status.phase=Running", "-o", "name").split())  # fmt: skip
+        servers = ready + pinned
+        print(f"calibrating with {servers} servers ({pinned} pinned): {args.rates} req/s, {args.hold} s each")
         counts = {r["metric"].get("modelName", "unknown"): int(float(r["value"][1])) for r in results(NODES_BY_TYPE)}
         print(f"GPU nodes by model: {counts}")
         print("  total rps  per replica  node W (all)  " + "  ".join(counts))
@@ -60,7 +64,7 @@ def main() -> int:
             time.sleep(args.hold)
             lam = scalar(ADMITTED.format(w=window))
             watts = scalar(NODE_W.format(w=window))
-            x = 0.0 if rate == 0 else lam / ready  # zero load: exactly 0, whatever the rate query returns
+            x = 0.0 if rate == 0 else lam / servers  # zero load: exactly 0, whatever the rate query returns
             points.append([round(x, 3), round(watts, 1)])
             row = {r["metric"].get("modelName", "unknown"): float(r["value"][1]) for r in results(NODE_W_BY_TYPE.format(w=window))}
             for name, w in row.items():
@@ -70,7 +74,7 @@ def main() -> int:
     model = {
         "points": points,  # every node averaged together (used if the operator cannot tell types apart)
         "types": {name: {"points": pts, "nodes": counts.get(name, 0)} for name, pts in by_type.items()},
-        "replicas": ready,
+        "replicas": servers,
         "measuredAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     cm = {

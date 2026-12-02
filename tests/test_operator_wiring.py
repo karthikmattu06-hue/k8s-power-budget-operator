@@ -57,6 +57,9 @@ def test_tick_runs_an_event_step_with_gpu_types(monkeypatch) -> None:  # type: i
             pods = tuple(policy.Replica(f"p-{n}", n, 0.4) for n in nodes)
             return (policy.Pool("pbo/mock-llm", 5, 5, pods),)
 
+        def nodes_with(self, ns: str, selector: str) -> dict[str, str]:
+            return {}
+
         def power_model(self, ns: str, name: str) -> dict[str, object]:
             return {
                 "types": {
@@ -82,3 +85,49 @@ def test_tick_runs_an_event_step_with_gpu_types(monkeypatch) -> None:  # type: i
     locks = [a for a in done if isinstance(a, policy.SetClock)]
     assert locks and any(a.nodes == ("w3", "w4", "w5") for a in locks)
     assert "per GPU type" in st["plan"]["model"]  # type: ignore[index]
+
+
+def test_clock_lock_reaches_mock_replicas_and_gpu_agents(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """SetClock goes to the mock server on emulated nodes and to the GPU agent on real-GPU nodes,
+    and only on the nodes the action names."""
+    import json
+    from types import SimpleNamespace as NS
+
+    from pbo.operator import adapters
+    from pbo.operator.policy import SetClock
+
+    def pod(name: str, node: str, ip: str) -> NS:
+        return NS(metadata=NS(name=name, deletion_timestamp=None), spec=NS(node_name=node), status=NS(pod_ip=ip))
+
+    mock_pods = [pod("m1", "cpu-1", "10.0.0.1"), pod("m2", "cpu-2", "10.0.0.2")]
+    agents = [pod("agent", "t4-1", "10.0.9.9")]
+
+    class FakeKube(adapters.Kube):
+        def __init__(self) -> None:
+            dep = NS(spec=NS(selector=NS(match_labels={"app": "mock-llm"})))
+            self.apps = NS(read_namespaced_deployment=lambda name, ns: dep)  # type: ignore[assignment]
+            self.core = NS(  # type: ignore[assignment]
+                list_namespaced_pod=lambda ns, label_selector: NS(
+                    items=agents if label_selector == adapters.AGENT_SELECTOR else mock_pods
+                )
+            )
+
+    sent: list[tuple[str, dict[str, object]]] = []
+
+    def fake_urlopen(req, timeout=0):  # type: ignore[no-untyped-def]
+        sent.append((req.full_url, json.loads(req.data)))
+        return NS(read=lambda: b"{}")
+
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", fake_urlopen)
+    kube = FakeKube()
+    # One GPU type at a time: the real T4's node only -> the agent, with a lease.
+    assert adapters.set_clock(SetClock("pbo/mock-llm", 0.5, ("t4-1",)), kube) == 1
+    assert sent == [("http://10.0.9.9:9500/clock", {"ratio": 0.5, "lease_s": 60.0})]
+    sent.clear()
+    # The emulated nodes only -> the mock servers, not the agent.
+    assert adapters.set_clock(SetClock("pbo/mock-llm", 0.38, ("cpu-1", "cpu-2")), kube) == 2
+    assert [u for u, _ in sent] == ["http://10.0.0.1:8000/admin/lever", "http://10.0.0.2:8000/admin/lever"]
+    sent.clear()
+    # Release: every node, and the agent is told to reset rather than lock at 100 %.
+    assert adapters.set_clock(SetClock("pbo/mock-llm", 1.0), kube) == 3
+    assert sent[-1] == ("http://10.0.9.9:9500/clock", {"reset": True})

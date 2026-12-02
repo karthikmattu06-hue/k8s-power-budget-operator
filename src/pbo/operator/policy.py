@@ -420,6 +420,7 @@ def step(
             return replace(st, message="no consenting Deployment in scope; nothing to do"), []
         by_type: dict[str, int] = {}
         if typed:
+            by_type = {t.name: 0 for t in fleet.types}  # every type listed, also those with no pool replica
             for r in pool.pods:
                 t = _type_of(obs.node_types, fleet, r.node)
                 by_type[t] = by_type.get(t, 0) + 1
@@ -666,6 +667,7 @@ def make_fleet(
     book: LeverBook,
     hw: Hardware,
     capacity_rps: float,
+    pinned_nodes: Sequence[str] = (),
 ) -> Fleet:
     """One :class:`GpuType` per GPU model the nodes report.
 
@@ -675,6 +677,8 @@ def make_fleet(
     * parked watts and nominal watts -- our own hardware measurements if the type has an entry
       (the T4), else the lever-curve contract (written for an A100);
     * the clock table -- the type's own measurement, else the borrowed fallback (labelled).
+
+    ``pinned_nodes``: nodes running a serving replica the operator may slow but not remove.
     """
     cal = calibration or {}
     by_type = cal.get("types") or {}
@@ -691,7 +695,8 @@ def make_fleet(
             else PowerModel.contract_prior(parked, busy, capacity_rps)
         )
         nodes = sum(1 for t in node_types.values() if t == name)
-        types.append(GpuType(name, nodes, model, hw.clock_for(name)))
+        pinned = sum(1 for n in pinned_nodes if node_types.get(n) == name)
+        types.append(GpuType(name, nodes, model, hw.clock_for(name), pinned))
     if by_type:
         source = f"calibration per GPU type {cal.get('measuredAt', '')}".strip()
     elif cal.get("points"):

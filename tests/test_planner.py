@@ -174,3 +174,25 @@ def test_fleet_knobs_never_move_back_up() -> None:
 def test_ladder_takes_from_the_largest_type() -> None:
     step = ladder(Knobs(5, 0.0, (("A100", 3), ("T4", 2))), LOAD, FLEET, fcons(300))
     assert step.next_move == "replica" and dict(step.end.by_type) == {"A100": 2, "T4": 2}
+
+
+def test_pinned_replica_shares_load_and_can_be_slowed_but_not_removed() -> None:
+    # GKE layout: 4 emulated A100 replicas the operator owns, plus the vLLM server on the real T4,
+    # which it may clock-lock but not scale.
+    from dataclasses import replace
+
+    a100 = replace(A100, nodes=4)
+    t4 = replace(T4, nodes=1, pinned=1)
+    fleet = Fleet((a100, t4))
+    start = Knobs(4, 1.0, (("A100", 4), ("T4", 0)))
+    assert fleet.serving(start.counts(fleet)) == 5
+    # 8 req/s over 5 servers = 1.6 each: four A100s at 170 W and the T4 at 67.6 W.
+    base = fleet.cluster_w(start.counts(fleet), start.clocks(fleet), 8.0)
+    assert base == pytest.approx(4 * 170 + 67.6)
+    plan = optimise(start, LOAD, fleet, fcons(base - 60, slowdown=1.2))
+    assert plan.feasible and dict(plan.end.by_type) == {"A100": 4, "T4": 0}  # nothing parked
+    assert dict(plan.end.clock)["A100"] < 1.0
+    deep = optimise(start, LOAD, fleet, fcons(base - 300, slowdown=1.2))
+    assert dict(deep.end.by_type)["T4"] == 0 and deep.end.replicas >= 1  # the pinned server is never in the count
+    # Utilisation counts the pinned server as capacity: 3 A100s + T4 = 4 servers.
+    assert deep.utilisation <= 0.6 + 1e-9
